@@ -50,4 +50,11 @@ public class LobbyFlowManager : MonoBehaviour
         settingsPanel.SetActive(false);
         characterPanel.SetActive(true);
     }
+
+    public void ShowVillagerGenerationError(string error)
+    {
+        characterPanel.SetActive(false);
+        settingsPanel.SetActive(true);
+        settingsPanel.GetComponentInChildren<TownSettingsPanel>()?.ShowError(error);
+    }
 }

@@ -1,0 +1,24 @@
+handle /cannibalcafe/* {
+	route {
+		header Cache-Control no-store
+		header X-Content-Type-Options nosniff
+		header Content-Type application/json
+		@unknown not path /cannibalcafe/v1/session /cannibalcafe/v1/bio /cannibalcafe/v1/reply /cannibalcafe/v1/conversations
+		respond @unknown `{"error":"not_found"}` 404
+		@wrong_method not method POST
+		respond @wrong_method `{"error":"method_not_allowed"}` 405
+		@disabled not file {
+			root /run/cannibalcafe-jury
+			try_files /enabled
+		}
+		respond @disabled `{"error":"demo_unavailable"}` 503
+		request_body {
+			max_size 65536
+		}
+		uri strip_prefix /cannibalcafe
+		reverse_proxy unix//run/cannibalcafe-jury/http.sock {
+			header_up Host localhost
+			header_up X-CannibalCafe-Client-IP {http.request.remote.host}
+		}
+	}
+}

@@ -28,18 +28,21 @@ public class TownSettingsPanel : MonoBehaviour
 
     void SetupFromPlayerCount()
     {
-        int playerCount = LobbyFlowManager.Instance.roomData.settings.playerCount;
+        RoomSettings settings = LobbyFlowManager.Instance.roomData.settings;
+        int playerCount = settings.playerCount;
 
-        townNameInput.text = "";
+        townNameInput.text = settings.townName ?? "";
 
         headerText.text = subtitleTexts[playerCount-2];
 
         inhabitantsSlider.minValue = minInhabitantsValues[playerCount - 2];
         inhabitantsSlider.maxValue = maxInhabitantsValues[playerCount - 2];
 
-        inhabitantsSlider.value = minInhabitantsValues[playerCount - 2];
+        inhabitantsSlider.value = settings.population > 0
+            ? settings.population
+            : inhabitantsSlider.minValue;
 
-        secretInviteToggle.SetStateImmediate(false);
+        secretInviteToggle.SetStateImmediate(settings.secretInvite);
     }
 
     public void OnSliderChanged()
@@ -58,8 +61,7 @@ public class TownSettingsPanel : MonoBehaviour
 
         if (string.IsNullOrEmpty(townName))
         {
-            errorText.gameObject.SetActive(true);
-            errorText.text = "Town name must be entered.";
+            ShowError("Town name must be entered.");
             return;
         }
 
@@ -75,13 +77,18 @@ public class TownSettingsPanel : MonoBehaviour
         {
             if (exists)
             {
-                errorText.gameObject.SetActive(true);
-                errorText.text = "Town name already taken.";
+                ShowError("Town name already taken.");
                 return;
             }
 
             LobbyFlowManager.Instance.OpenCharacterPanel();
         });
+    }
+
+    public void ShowError(string error)
+    {
+        errorText.text = error;
+        errorText.gameObject.SetActive(true);
     }
 
     public void Back()

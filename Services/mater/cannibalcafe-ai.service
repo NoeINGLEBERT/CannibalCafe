@@ -1,0 +1,21 @@
+[Unit]
+Description=CannibalCafe local game AI
+After=network.target ollama.service
+Wants=ollama.service
+
+[Service]
+DynamicUser=yes
+WorkingDirectory=/opt/cannibalcafe
+ExecStart=/usr/bin/python3 -B /opt/cannibalcafe/server.py
+EnvironmentFile=-/etc/cannibalcafe/model.env
+Restart=on-failure
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+RestrictAddressFamilies=AF_INET AF_UNIX
+IPAddressDeny=any
+IPAddressAllow=localhost
+
+[Install]
+WantedBy=multi-user.target

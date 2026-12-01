@@ -1,0 +1,29 @@
+[Unit]
+Description=CannibalCafe public game API for Caddy
+After=network.target cannibalcafe-ai.service
+Wants=cannibalcafe-ai.service
+
+[Service]
+DynamicUser=yes
+WorkingDirectory=/opt/cannibalcafe
+RuntimeDirectory=cannibalcafe-jury
+RuntimeDirectoryMode=0750
+StateDirectory=cannibalcafe-jury
+StateDirectoryMode=0700
+UMask=0117
+LoadCredential=ip-digest-key:/etc/cannibalcafe/ip-digest-key
+# Set the ACL after systemd creates the runtime directory under the dynamic UID.
+# The inherited ACL lets Caddy use the socket without sharing its service group.
+ExecStart=/bin/sh -ec 'systemd-tmpfiles --create /opt/cannibalcafe/jury-acl.conf && touch /run/cannibalcafe-jury/enabled && exec /usr/bin/python3 -B /opt/cannibalcafe/direct.py'
+Restart=on-failure
+RestartSec=2
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+RestrictAddressFamilies=AF_INET AF_UNIX
+IPAddressDeny=any
+IPAddressAllow=localhost
+
+[Install]
+WantedBy=multi-user.target

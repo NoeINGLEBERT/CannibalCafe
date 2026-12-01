@@ -1,9 +1,5 @@
 using System.Collections.Generic;
-using System.IO;
 using UnityEngine;
-using UnityEditor;
-using System;
-using System.Linq;
 
 public class VillagerGenerator : MonoBehaviour
 {
@@ -16,18 +12,21 @@ public class VillagerGenerator : MonoBehaviour
 
     public VillageDatabase database;
 
-    private void Start()
+    private void Awake()
     {
         factory.Initialize();
         personality.Initialize();
-    }
 
-    private void Awake()
-    {
         if (poltiCharacterGenerator != null)
         {
             poltiCharacterGenerator.OnCharactersGenerated += Generate;
         }
+    }
+
+    private void OnDestroy()
+    {
+        if (poltiCharacterGenerator != null)
+            poltiCharacterGenerator.OnCharactersGenerated -= Generate;
     }
 
     public void Generate(List<CharacterConstraints> constraints)

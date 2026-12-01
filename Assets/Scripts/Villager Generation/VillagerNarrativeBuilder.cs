@@ -33,6 +33,8 @@ public class VillagerNarrativeBuilder : MonoBehaviour
             CharacterConstraints c = constraints[i];
             VillagerData v = villagers[i];
             List<PoltiRoleInstance> deadRoles = new List<PoltiRoleInstance>();
+            v.relations = "";
+            v.relatedVillagerIndices.Clear();
 
             foreach (PoltiRelationInstance r in c.Relations)
             {
@@ -44,7 +46,7 @@ public class VillagerNarrativeBuilder : MonoBehaviour
                     {
                         PoltiRelationInstance murderedRelation = r.RoleTarget.outRelations.FirstOrDefault(rel => rel.Template is CrimeRelation cr && cr.Type == CrimeType.Murdered);
 
-                        if (murderedRelation == null)
+                        if (murderedRelation?.CharacterTarget == null)
                             continue;
 
                         if (murderedRelation.CharacterTarget == c)
@@ -63,6 +65,8 @@ public class VillagerNarrativeBuilder : MonoBehaviour
                 }
 
                 VillagerData targetVillager = villagers[target.Index];
+                if (targetVillager.index != v.index && !v.relatedVillagerIndices.Contains(targetVillager.index))
+                    v.relatedVillagerIndices.Add(targetVillager.index);
 
                 string relationText = "";
 

@@ -40,17 +40,8 @@ public class FirebaseManager : MonoBehaviour
 
     void Start()
     {
-        var options = new AppOptions
-        {
-            ProjectId = "cannibalcafe", // project_id from google-services.json
-            AppId = "1:347799429101:android:cfe1b8338e5ea8cf1851e4",  // mobilesdk_app_id from google-services.json
-            ApiKey = "AIzaSyAAq9Yrlnb2mpgye7HQG54UkU117wpaJPk", // current_key from google-services.json
-            DatabaseUrl = new System.Uri("https://cannibalcafe-default-rtdb.europe-west1.firebasedatabase.app"), // firebase_url from google-services.json
-            StorageBucket = "cannibalcafe.firebasestorage.app", // storage_bucket from google-services.json
-            MessageSenderId = "347799429101"  // project_number from google-services.json
-        };
-
-        FirebaseApp app = FirebaseApp.Create(options);
+#if !CANNIBALCAFE_FELLOWSHIP
+        FirebaseApp app = FirebaseApp.DefaultInstance;
 
         dbReference = FirebaseDatabase.GetInstance(app).RootReference;
 
@@ -58,6 +49,7 @@ public class FirebaseManager : MonoBehaviour
         FirebaseMessaging.MessageReceived += OnMessageReceived;
 
         RequestNotificationPermission();
+#endif
     }
 
     public void OnLogin()

@@ -21,6 +21,7 @@ public class VillagerGenerationPanel : MonoBehaviour
 
         aiGenerator.OnVillagersGenerationStarted += CreateButtons;
         aiGenerator.OnGenerationComplete += OnGenerationComplete;
+        generator.OnGenerationFailed += OnGenerationFailed;
 
         generator.GenerateCharacters(villagerCount);
     }
@@ -29,6 +30,7 @@ public class VillagerGenerationPanel : MonoBehaviour
     {
         aiGenerator.OnVillagersGenerationStarted -= CreateButtons;
         aiGenerator.OnGenerationComplete -= OnGenerationComplete;
+        generator.OnGenerationFailed -= OnGenerationFailed;
     }
 
     void CreateButtons(List<VillagerData> villagers)
@@ -59,5 +61,10 @@ public class VillagerGenerationPanel : MonoBehaviour
     void OnGenerationComplete(List<VillagerData> villagers)
     {
         LobbyFlowManager.Instance.roomData.villagers = villagers;
+    }
+
+    private void OnGenerationFailed(string error)
+    {
+        LobbyFlowManager.Instance.ShowVillagerGenerationError(error);
     }
 }

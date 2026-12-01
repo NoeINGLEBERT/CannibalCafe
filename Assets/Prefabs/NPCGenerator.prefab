@@ -137,4 +137,4 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   aiClient: {fileID: 0}
-  disableAI: 1
+  disableAI: 0

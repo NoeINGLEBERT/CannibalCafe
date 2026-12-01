@@ -4,18 +4,38 @@ using System.Linq;
 
 public class PoltiCharacterGenerator : MonoBehaviour
 {
+    private const int MaxGenerationAttempts = 20;
     private PoltiSituationGenerator situationGenerator;
 
     private List<CharacterConstraints> generatedCharacters = new();
 
     public System.Action<List<CharacterConstraints>> OnCharactersGenerated;
-
-    void Start()
-    {
-        situationGenerator = new PoltiSituationGenerator();
-    }
+    public System.Action<string> OnGenerationFailed;
 
     public void GenerateCharacters(int count)
+    {
+        GenerateCharacters(count, null);
+    }
+
+    public void GenerateCharacters(int count, System.Func<List<CharacterConstraints>, bool> accept)
+    {
+        situationGenerator ??= new PoltiSituationGenerator();
+        for (int attempt = 0; attempt < MaxGenerationAttempts; attempt++)
+        {
+            if (!TryGenerateCharacters(count) || (accept != null && !accept(generatedCharacters)))
+                continue;
+
+            DebugAssignedRoles();
+            OnCharactersGenerated?.Invoke(generatedCharacters);
+            return;
+        }
+
+        const string error = "Impossible d’attribuer tous les rôles du village.";
+        Debug.LogWarning(error);
+        OnGenerationFailed?.Invoke(error);
+    }
+
+    private bool TryGenerateCharacters(int count)
     {
         generatedCharacters.Clear();
 
@@ -23,7 +43,7 @@ public class PoltiCharacterGenerator : MonoBehaviour
         {
             GeneratedPoltiSituation generated = situationGenerator.GenerateRandomSituation();
             if (generated == null)
-                continue;
+                return false;
 
             PoltiSituationInstance situationInstance =
                 InstantiateSituation(generated);
@@ -31,6 +51,8 @@ public class PoltiCharacterGenerator : MonoBehaviour
             List<PoltiRoleInstance> aliveRoles = situationInstance.Roles
             .Where(r => !r.IsDead)
             .ToList();
+            if (aliveRoles.Count == 0)
+                return false;
 
             PoltiRoleInstance selectedRole =
             aliveRoles[UnityEngine.Random.Range(0, aliveRoles.Count)];
@@ -44,7 +66,8 @@ public class PoltiCharacterGenerator : MonoBehaviour
                 Relations = new List<PoltiRelationInstance>()
             };
 
-            character.TryAssignRole(selectedRole);
+            if (!character.TryAssignRole(selectedRole).Success)
+                return false;
 
             generatedCharacters.Add(character);
         }
@@ -53,15 +76,7 @@ public class PoltiCharacterGenerator : MonoBehaviour
 
         AssignLiveRoles();
 
-        if (GetAllUnassignedLiveRoles().Count != 0)
-        {
-            Debug.LogWarning("Failed to assign all roles. Regenerating...");
-            GenerateCharacters(count);
-            return;
-        }
-
-        DebugAssignedRoles();
-        OnCharactersGenerated?.Invoke(generatedCharacters);
+        return GetAllUnassignedLiveRoles().Count == 0;
     }
 
     public void AssignLiveRoles()
@@ -198,7 +213,7 @@ public class PoltiCharacterGenerator : MonoBehaviour
 
         Search(0, 0, new List<(CharacterConstraints, PoltiRoleInstance)>(), new HashSet<CharacterConstraints>());
 
-        return bests[UnityEngine.Random.Range(0, bests.Count)];
+        return bests.Count == 0 ? null : bests[UnityEngine.Random.Range(0, bests.Count)];
     }
 
     private PoltiSituationInstance InstantiateSituation(GeneratedPoltiSituation generated)

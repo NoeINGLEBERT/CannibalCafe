@@ -45,18 +45,29 @@ public class CharacterButton : MonoBehaviour
     public VillagerData Villager => villager;
 
     private VillagerPanel villagerPanel;
+    private VillagerAIGenerator generator;
     private int index;
 
     public void Initialize(int index, VillagerData villager, VillagerPanel panel, VillagerAIGenerator generator)
     {
         this.index = index;
         this.villager = villager;
+        this.generator = generator;
         villagerPanel = panel;
 
         button.onClick.AddListener(OnClick);
 
         generator.OnVillagerGenerationStarted += HandleGenerationStarted;
         generator.OnVillagerGenerated += HandleVillagerGenerated;
+    }
+
+    private void OnDestroy()
+    {
+        if (generator == null)
+            return;
+
+        generator.OnVillagerGenerationStarted -= HandleGenerationStarted;
+        generator.OnVillagerGenerated -= HandleVillagerGenerated;
     }
 
     void OnClick()

@@ -54,7 +54,7 @@ public class CharacterConstraints
 
         if (!roleInstance.Template.IsCompatible(this))
         {
-            Debug.Log(AssignedRoles[0].Name + " Incompatible with role : " + roleInstance.Template.Name);
+            Debug.Log("Incompatible with role: " + roleInstance.Template.Name);
             return new AssignmentResult(false);
         }
 

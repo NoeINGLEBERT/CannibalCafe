@@ -21,6 +21,7 @@ public class VillagerData
 
     [TextArea] public string situations;
     [TextArea] public string relations;
+    public List<int> relatedVillagerIndices = new();
 
     public TraitState HonestyHumility;
     public TraitState Emotionality;

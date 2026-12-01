@@ -37,10 +37,12 @@ public class VillagerPanel : MonoBehaviour
         generator.OnVillagerGenerationStarted += HandleGenerationStarted;
         generator.OnVillagerGenerated += HandleVillagerGenerated;
         generator.OnGenerationComplete += HandleGenerationComplete;
+        SetGenerationState(generator.IsGenerating);
     }
 
     private void OnDisable()
     {
+        generator.OnVillagerGenerationStarted -= HandleGenerationStarted;
         generator.OnVillagerGenerated -= HandleVillagerGenerated;
         generator.OnGenerationComplete -= HandleGenerationComplete;
     }
@@ -84,11 +86,13 @@ public class VillagerPanel : MonoBehaviour
 
     private void HandleGenerationStarted(int index)
     {
+        SetGenerationState(true);
         UpdatePanel();
     }
 
     private void HandleVillagerGenerated(int index, VillagerData data)
     {
+        SetGenerationState(generator.IsGenerating);
         UpdatePanel();
     }
 
@@ -156,20 +160,7 @@ public class VillagerPanel : MonoBehaviour
 
     public void RegenerateBio()
     {
-        generator.OnVillagerGenerated += HandleVillagerRegenerated;
-
         generator.GenerateVillagerAt(currentIndex);
-
-        buttons[currentIndex].SetState(CharacterButtonState.Generating);
-
-        SetGenerationState(true);
-    }
-
-    private void HandleVillagerRegenerated(int index, VillagerData data)
-    {
-        generator.OnVillagerGenerated -= HandleVillagerRegenerated;
-
-        HandleGenerationComplete(generator.villagers);
     }
 
     public void SetGenerationState(bool generating)

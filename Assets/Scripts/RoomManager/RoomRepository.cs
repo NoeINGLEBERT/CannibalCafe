@@ -122,7 +122,7 @@ public class RoomRepository
                 foreach (var villagerSnap in villagersSnap.Children)
                 {
                     VillagerData villager =
-                        JsonUtility.FromJson<VillagerData>(villagerSnap.GetRawJsonValue());
+                        JsonConvert.DeserializeObject<VillagerData>(villagerSnap.GetRawJsonValue());
 
                     int villagerIndex = villager.index;
 
