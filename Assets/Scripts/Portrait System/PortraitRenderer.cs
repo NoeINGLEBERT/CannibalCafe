@@ -35,7 +35,11 @@ public class PortraitRenderer : MonoBehaviour
     public void RenderFull(PortraitData data)
     {
         background.sprite = database.backgrounds[data.backgroundIndex];
-        background.color = Color.Lerp(Color.white, Color.red, data.backgroundRedness);
+        background.color = Color.Lerp(
+            new Color(64f / 255f, 2f / 255f, 69f / 255f),
+            new Color(1f, 0f, 32f / 255f), 
+            data.backgroundRedness
+        );
 
         SpawnBody(data);
 
@@ -46,14 +50,14 @@ public class PortraitRenderer : MonoBehaviour
         if (data.hasEyes)
         {
             body.eyes.sprite = database.eyes[data.eyesIndex];
-            body.eyes.color = Color.Lerp(Color.white, Color.red, data.eyesRedness);
+            body.eyes.color = EvaluateRedness(data.eyesRedness);
         }
         else body.eyes.gameObject.SetActive(false);
 
         if (data.hasMouth)
         {
             body.mouth.sprite = database.mouths[data.mouthIndex];
-            body.mouth.color = Color.Lerp(Color.white, Color.red, data.mouthRedness);
+            body.mouth.color = EvaluateRedness(data.mouthRedness);
         }
         else body.mouth.gameObject.SetActive(false);
 
@@ -103,6 +107,24 @@ public class PortraitRenderer : MonoBehaviour
         currentBody = Instantiate(
             database.bodyPrefabs[data.bodyIndex],
             transform
+        );
+    }
+
+    Color EvaluateRedness(float redness)
+    {
+        redness = Mathf.Clamp01(redness);
+
+        if (redness <= 0.5f)
+            return Color.Lerp(
+                Color.white,
+                new Color(242f / 255f, 242f / 255f, 230f / 255f),
+                redness * 2f
+            );
+
+        return Color.Lerp(
+            new Color(242f / 255f, 242f / 255f, 230f / 255f),
+            new Color(1f, 0f, 32f / 255f),
+            (redness - 0.5f) * 2f
         );
     }
 }
