@@ -1,0 +1,68 @@
+Occupation, MinAge, MaxAge
+Nurse, 21, 65
+Surgeon, 30, 68
+Doctor, 28, 75
+Veterinarian, 24, 72
+Pharmacist, 24, 72
+Dentist, 24, 70
+Psychologist, 23, 75
+Therapist, 25, 75
+Nutritionist, 20, 72
+Forensic pathologist, 30, 70
+Embalmer, 21, 68
+Taxi driver, 21, 72
+Bus driver, 21, 65
+Truck driver, 21, 67
+Police officer, 20, 60
+Postman, 18, 65
+Garbage collector, 18, 64
+Cabin crew, 20, 65
+School teacher, 23, 67
+Librarian, 21, 67
+Janitor, 18, 67
+Butcher, 18, 68
+Baker, 18, 68
+Pastry chef, 18, 68
+Chef, 23, 70
+Bartender, 18, 65
+Restaurant manager, 23, 67
+Event caterer, 21, 70
+Ice cream truck driver, 19, 70
+Florist, 18, 72
+Hairdresser, 18, 70
+Cashier, 18, 67
+Receptionist, 18, 67
+Gas station attendant, 18, 67
+Store manager, 22, 67
+Store owner, 21, 78
+Motel owner, 23, 78
+Hotel owner, 25, 80
+Antique dealer, 22, 80
+Tourist guide, 19, 75
+Plumber, 18, 67
+Electrician, 18, 67
+Locksmith, 18, 70
+Mechanic, 18, 68
+Construction worker, 18, 64
+Factory worker, 18, 65
+Farmer, 18, 75
+Fisherman, 18, 68
+Hunter, 18, 75
+Taxidermist, 20, 75
+Tattoo artist, 19, 70
+Accountant, 20, 68
+Bank teller, 18, 67
+Real Estate Agent, 21, 72
+Architect, 24, 75
+Lawyer, 25, 75
+Software Developer, 18, 70
+Personal Trainer, 19, 67
+Artist, 18, 85
+Photographer, 18, 80
+Writer, 18, 90
+Journalist, 20, 72
+Radio Host, 18, 72
+Musician, 18, 80
+Food critic, 23, 80
+Priest, 25, 85
+Unemployed, 18, 67

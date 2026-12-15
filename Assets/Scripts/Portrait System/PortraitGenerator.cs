@@ -28,7 +28,7 @@ public static class PortraitGenerator
         if (data.hasMouth)
         {
             data.mouthIndex = Random.Range(0, db.mouths.Length);
-            data.mouthRedness = Random.value;
+            data.mouthRedness = Random.value * 0.5f + (data.isMale ? 0f : 0.5f);
         }
 
         if (data.hasBlood)
