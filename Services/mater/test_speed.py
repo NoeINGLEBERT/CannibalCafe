@@ -52,6 +52,32 @@ class SpeedEatingTests(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(Invalid):
                 read_output("speed-profile", data, result(bad))
 
+    def test_profile_keeps_unrelated_job_out_of_the_anecdote(self):
+        self.speaker["profile"]["answers"] = [None] * 3
+        data = {"speaker": self.speaker}
+        before = copy.deepcopy(data)
+        profile = request_for("speed-profile", data, "local")
+        role = json.loads(profile["messages"][1]["content"])["speaker"]
+        self.assertNotIn("occupation", role["profile"])
+        self.assertEqual(role["primary"], self.speaker["primary"])
+        answers = json.loads(profile["messages"][1]["content"])["answer_order"]
+        self.assertIn("angle", answers[0])
+        self.assertIn("notice", answers[2])
+        self.assertNotIn("notice", answers[0])
+        self.assertEqual(before, data)
+        self.reply["history"] = [{"senderIndex": 3, "text": "Where do you work?"}]
+        self.speaker["profile"]["answers"] = participant(2)["profile"]["answers"]
+        chat = request_for("speed-reply", self.reply, "local")
+        self.assertEqual(json.loads(chat["messages"][1]["content"])["speaker"]["profile"]["occupation"], "Chef")
+
+    def test_incomplete_blanks_and_markup_cannot_reach_the_card(self):
+        self.speaker["profile"]["answers"] = [None] * 3
+        self.speaker["profile"]["prompts"][0] = "Buy me a coffee and I'll explain"
+        data = {"speaker": self.speaker}
+        for bad in ["you why I bake at night", "___ my first cake", "**my collapsed cake**"]:
+            with self.subTest(line=bad), self.assertRaises(Invalid):
+                read_output("speed-profile", data, result([bad, "a piano recital", "a day in the park"]))
+
     def test_headings_and_topics_cannot_replace_the_answer(self):
         self.speaker["profile"]["prompts"] = ["I'm the type of texter who", "Ask me about", "I'll fall for you if"]
         self.speaker["profile"]["answers"] = [None] * 3
@@ -118,6 +144,48 @@ class SpeedEatingTests(unittest.TestCase):
         self.reply["history"][0]["text"] = "I'm an artist. How are you?"
         request = request_for("speed-reply", self.reply, "local")
         self.assertNotIn("artist or track", request["messages"][0]["content"])
+
+    def test_new_recommendation_is_aware_of_this_pairs_prior_choices(self):
+        question = {"senderIndex": 3, "text": "Any music you'd recommend?"}
+        self.memory["messages"] = [{"senderIndex": 4, "text": question["text"]},
+                                   {"senderIndex": 2, "text": "An unrelated artist"}]
+        self.reply["memories"].append({
+            "a": 3, "b": 2, "aName": "Alex 3", "bName": "Alex 2",
+            "messages": [question, {"senderIndex": 2, "text": "Aretha Franklin."},
+                         {"senderIndex": 2, "text": "Especially live."}]})
+        self.reply["history"] = [question, {"senderIndex": 2, "text": "Stevie Wonder."}, question]
+        request = request_for("speed-reply", self.reply, "local")
+        body = json.loads(request["messages"][1]["content"])
+        self.assertEqual(body["previous_picks"], ["Aretha Franklin.", "Stevie Wonder."])
+        self.assertNotIn("An unrelated artist", str(body))
+        self.assertIn("DIFFERENT artist", request["messages"][0]["content"])
+        self.reply["history"] = [{"senderIndex": 3, "text": "Which song did you recommend last time?"}]
+        recall = request_for("speed-reply", self.reply, "local")
+        self.assertNotIn("previous_picks", json.loads(recall["messages"][1]["content"]))
+        self.assertNotIn("DIFFERENT artist", recall["messages"][0]["content"])
+        self.reply["history"] = [{"senderIndex": 3, "text": "A different song than last time? Any suggestions?"}]
+        fresh = request_for("speed-reply", self.reply, "local")
+        self.assertEqual(json.loads(fresh["messages"][1]["content"])["previous_picks"], ["Aretha Franklin."])
+
+    def test_repeated_invitation_does_not_replay_the_old_exchange(self):
+        question = {"senderIndex": 3, "text": "Would you like to meet for tea tomorrow?"}
+        self.reply["memories"].append({
+            "a": 3, "b": 2, "aName": "Alex 3", "bName": "Alex 2",
+            "messages": [{"senderIndex": 3, "text": "I lost my blue scarf at the jazz club."},
+                         question, {"senderIndex": 2, "text": "Sure, I'd love that."},
+                         {"senderIndex": 2, "text": "Wear the blue scarf."}]})
+        self.reply["history"] = [{"senderIndex": 2, "text": "Any news about your scarf?"},
+                                 {"senderIndex": 3, "text": question["text"].upper()}]
+        before = copy.deepcopy(self.reply)
+        request = request_for("speed-reply", self.reply, "local")
+        payload = json.loads(request["messages"][1]["content"])
+        self.assertEqual(payload["my_previous_answer"], "Sure, I'd love that.")
+        self.assertEqual([m["from"] for m in payload["history"]], ["me", "my_date"])
+        self.assertNotIn("Wear the blue scarf", str(payload))
+        self.assertEqual(before, self.reply)
+        self.reply["history"][-1]["text"] = "Should we meet for lunch?"
+        request = request_for("speed-reply", self.reply, "local")
+        self.assertNotIn("my_previous_answer", request["messages"][1]["content"])
 
     def test_simulated_dates_preserve_each_writers_case(self):
         self.partner["primary"] = "Overly formal"
@@ -222,7 +290,13 @@ class SpeedEatingTests(unittest.TestCase):
             self.assertNotIn("approach", sent)
             self.assertNotIn("partner_detail", sent)
             self.assertNotIn("split a tart", request["messages"][1]["content"])
-            self.assertEqual(sent["memories"][-1], {"from": "Alex 2", "text": "I usually put on Janelle Monáe"})
+            self.assertEqual(sent["memories"][0]["written_by"], "my_date")
+            self.assertEqual(sent["memories"][-1], {"from": "Alex 2", "written_by": "me",
+                                                     "text": "I usually put on Janelle Monáe"})
+            self.assertIn("You supplied the pick", request["messages"][0]["content"])
+            for wrong in ("your janelle pick stuck with me", "you suggested janelle", "I asked you for music"):
+                with self.assertRaises(Invalid):
+                    read_output("speed-reply", self.reply, result([wrong] * count))
             self.assertIn("Do not ask", request["messages"][0]["content"])
             good = ["i suggested janelle monáe", "i'm still humming her song"][:count]
             self.assertEqual(read_output("speed-reply", self.reply, result(good))["lines"], good)
@@ -236,7 +310,7 @@ class SpeedEatingTests(unittest.TestCase):
         self.reply["memories"][-1]["messages"] = [{"senderIndex": 3, "text": "Hi!"}]
         request = request_for("speed-reply", self.reply, "local")
         self.assertEqual(json.loads(request["messages"][1]["content"])["memories"],
-                         [{"from": "Alex 3", "text": "Hi!"}])
+                         [{"from": "Alex 3", "written_by": "my_date", "text": "Hi!"}])
 
     def test_openers_have_a_choice_of_four_facts_and_random_sampling(self):
         from unittest.mock import patch
@@ -274,6 +348,10 @@ class SpeedEatingTests(unittest.TestCase):
         request = request_for("speed-reply", self.reply, "local")
         sent = json.loads(request["messages"][1]["content"])
         self.assertEqual(sent["my_card_detail"]["my_answer"], self.speaker["profile"]["answers"][0])
+        self.assertIn("develop", sent["my_card_detail"])
+        self.reply["history"][-1]["text"] = "Where was the pastry?"
+        direct = json.loads(request_for("speed-reply", self.reply, "local")["messages"][1]["content"])
+        self.assertNotIn("develop", direct["my_card_detail"])
         self.assertNotIn("piano", request["messages"][1]["content"])
         self.reply["history"][-1]["text"] = "Do you have any pets?"
         sent = json.loads(request_for("speed-reply", self.reply, "local")["messages"][1]["content"])

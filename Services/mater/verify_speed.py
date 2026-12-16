@@ -54,6 +54,8 @@ def check(base, variety=False):
                                {"senderIndex": 0, "text": "I only have a very sleepy terrier"},
                                {"senderIndex": 1, "text": "bye"}]}]
         returns = [generate("speed-reply", {**same, "memories": dates}, 1)[0][0] for _ in range(4)]
+        leads = {re.sub(r"\W+", "", pair[0].casefold()) for pair in doubles}
+        print("First part of doubles", len(leads), "/", len(doubles), "distinct")
         for label, rows in (("card", [c[0] for c in cards]), ("hello", intros),
                             ("two", [" ".join(pair) for pair in doubles]), ("return", returns)):
             different = len({re.sub(r"\W+", "", t.casefold()) for t in rows})
@@ -78,6 +80,20 @@ def check(base, variety=False):
             if any("?" in s or s.casefold() == intro.casefold() for s in follow):
                 raise VerificationError("La demande de souvenir a répété l’ouverture.")
         print("Reunion follow-ups", len(returns), "/", len(returns))
+        # A previous encounter included a self-contradictory follow-up.
+        # The model should answer the invitation anew without copying it.
+        invite = {"senderIndex": 1, "text": "Would you like to meet up for coffee tomorrow?"}
+        dates[0]["messages"] = [
+            {"senderIndex": 1, "text": "I lost a red notebook on the train."}, invite,
+            {"senderIndex": 0, "text": "Yes, obviously."},
+            {"senderIndex": 0, "text": "Bring that red notebook."}]
+        history = [{"senderIndex": 0, "text": "Did that red notebook ever turn up?"}, invite]
+        for count in (1, 2):
+            follow, _ = generate("speed-reply", {**same, "memories": dates, "history": history,
+                                                  "bubbles": count}, count)
+            if re.search(r"\b(?:take|bring|pack|carry)\b.{0,30}\bnotebook\b", " ".join(follow), re.I):
+                raise VerificationError("L’invitation suppose que le carnet perdu a été retrouvé.")
+        print("Repeated invitations", 2, "/", 2)
         return
 
     speaker["profile"]["answers"], _ = generate("speed-profile", {"speaker": speaker}, 3)
