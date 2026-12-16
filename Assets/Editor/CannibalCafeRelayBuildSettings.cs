@@ -8,6 +8,12 @@ public sealed class CannibalCafeRelayBuildSettings : IProcessSceneWithReport
 {
     public int callbackOrder => 0;
 
+    internal static string MainLobbyReleaseRelay()
+    {
+        string value = Environment.GetEnvironmentVariable("CANNIBALCAFE_RELAY_URL");
+        return string.IsNullOrWhiteSpace(value) ? "https://sylvian.ddns.net/cannibalcafe" : value.Trim();
+    }
+
     public void OnProcessScene(Scene scene, BuildReport report)
     {
         if (report == null)
@@ -18,8 +24,8 @@ public sealed class CannibalCafeRelayBuildSettings : IProcessSceneWithReport
         string value = localTest ? OpenRouterChat.LocalRelayUrl : Environment.GetEnvironmentVariable("CANNIBALCAFE_RELAY_URL");
         // MainLobby's player ships with the project's public HTTPS game relay. It
         // exposes only the game API and never requires a token embedded in the APK.
-        if (scene.path == "Assets/Scenes/MainLobby.unity" && !developmentBuild && string.IsNullOrWhiteSpace(value))
-            value = "https://sylvian.ddns.net/cannibalcafe";
+        if (scene.path == "Assets/Scenes/MainLobby.unity" && !developmentBuild)
+            value = MainLobbyReleaseRelay();
         if (string.IsNullOrWhiteSpace(value))
             return;
 

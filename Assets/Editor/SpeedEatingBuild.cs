@@ -1,5 +1,7 @@
 using System;
 using System.IO;
+using System.IO.Compression;
+using System.Text;
 using UnityEditor;
 using UnityEditor.Build;
 using UnityEditor.Build.Reporting;
@@ -112,10 +114,13 @@ namespace CannibalCafe.SpeedEating
                     locationPathName = path,
                     target = BuildTarget.Android,
                     extraScriptingDefines = test ? new[] { "CANNIBALCAFE_TEST_PLAYER" } : Array.Empty<string>(),
-                    options = test ? BuildOptions.Development : BuildOptions.None
+                    // The scene processor embeds a different URL in a test APK.
+                    // Unity can otherwise reuse MainLobby across the two builds.
+                    options = BuildOptions.CleanBuildCache | (test ? BuildOptions.Development : BuildOptions.None)
                 });
                 if (report.summary.result != BuildResult.Succeeded || !File.Exists(path))
                     throw new BuildFailedException($"Build Android: {report.summary.result}");
+                if (!test) VerifyReleaseRelay(path, true);
                 Debug.Log($"Speed Eating APK built: {path} ({new FileInfo(path).Length} bytes)");
             }
             finally
@@ -124,6 +129,48 @@ namespace CannibalCafe.SpeedEating
                 EditorUserBuildSettings.exportAsGoogleAndroidProject = export;
                 PlayerSettings.defaultInterfaceOrientation = rotation;
             }
+        }
+
+        // Check the scene actually shipped, including when a cached scene
+        // bypassed OnProcessScene. The endpoint isn't stored in the assembly.
+        static void VerifyReleaseRelay(string output, bool android)
+        {
+            string value = CannibalCafeRelayBuildSettings.MainLobbyReleaseRelay();
+            if (!Uri.TryCreate(value, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps)
+                throw new BuildFailedException("Adresse HTTPS de Mater-IA invalide.");
+            using var scene = new MemoryStream();
+            if (android)
+            {
+                using var apk = ZipFile.OpenRead(output);
+                const string path = "assets/bin/Data/level0";
+                var entry = apk.GetEntry(path);
+                if (entry != null)
+                {
+                    using var file = entry.Open();
+                    file.CopyTo(scene);
+                }
+                else
+                {
+                    for (int i = 0; (entry = apk.GetEntry(path + ".split" + i)) != null; i++)
+                    {
+                        using var part = entry.Open();
+                        part.CopyTo(scene);
+                    }
+                }
+            }
+            else
+            {
+                using var file = File.OpenRead(Path.Combine(Path.ChangeExtension(output, null) + "_Data", "level0"));
+                file.CopyTo(scene);
+            }
+
+            var url = Encoding.UTF8.GetBytes(uri.AbsoluteUri.TrimEnd('/'));
+            var field = new byte[sizeof(int) + url.Length];
+            BitConverter.GetBytes(url.Length).CopyTo(field, 0);
+            url.CopyTo(field, sizeof(int));
+            if (scene.GetBuffer().AsSpan(0, (int)scene.Length).IndexOf(field) < 0)
+                throw new BuildFailedException("Adresse HTTPS de Mater-IA absente de la scène MainLobby compilée.");
+            Debug.Log("Speed Eating release relay verified in MainLobby.");
         }
 
         private static void Build(bool check)
@@ -144,6 +191,7 @@ namespace CannibalCafe.SpeedEating
             });
             if (report.summary.result != BuildResult.Succeeded)
                 throw new BuildFailedException($"Build Speed Eating: {report.summary.result}");
+            if (!check) VerifyReleaseRelay(output, false);
 
             // The Windows player uses PlayFab and Photon. Leave mobile Firebase files out.
             string streaming = Path.Combine(Path.ChangeExtension(output, null) + "_Data", "StreamingAssets");
