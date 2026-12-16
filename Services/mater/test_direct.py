@@ -14,6 +14,7 @@ from aiohttp.test_utils import TestServer
 
 import direct
 from server import GameServer
+from test_speed import participant
 from verify import reply_payload, village
 
 
@@ -38,6 +39,9 @@ class LocalModel:
     async def json(self):
         data = json.loads(self.payload["messages"][1]["content"])
         generated = "Un café de test."
+        if "speaker" in data:
+            count = self.payload["format"]["properties"]["lines"]["minItems"]
+            generated = json.dumps({"lines": ["how about coffee?", "sure", "black?", "yes please"][:count]})
         if "pairs" in data:
             conversations = []
             for pair in data["pairs"]:
@@ -129,6 +133,22 @@ class DirectTests(unittest.IsolatedAsyncioTestCase):
         batch = await self.request("/v1/conversations", token=token, json={"characters": self.people[:2], "pairs": [{"a": 0, "b": 1}]})
         self.assertEqual(batch[0], 200)
         self.assertEqual([m["senderIndex"] for m in batch[1]["conversations"][0]["messages"]], [0, 1, 0, 1])
+        self.assertEqual(self.model.calls, 3)
+
+    async def test_speed_eating_routes(self):
+        token = await self.session()
+        speaker, partner = participant(2), participant(4)
+        draft = participant(2)
+        draft["profile"]["answers"] = [None] * 3
+        reply = {"speaker": speaker, "partner": partner["profile"], "memories": [], "history": [], "secondsLeft": 120}
+        date = {"speaker": speaker, "partner": partner, "memories": []}
+        for path, data, count in (("speed-profile", {"speaker": draft}, 3), ("speed-reply", reply, 1),
+                                  ("speed-date", date, 4)):
+            status, body, _ = await self.request("/v1/" + path, token=token, json=data)
+            self.assertEqual(status, 200)
+            self.assertEqual(len(body["lines"]), count)
+        await self.assert_error(self.request("/v1/speed-reply", token=token, json={**reply, "partner": partner}),
+                                400, "invalid_payload")
         self.assertEqual(self.model.calls, 3)
 
     async def test_bounded_bodies_and_deep_validation(self):

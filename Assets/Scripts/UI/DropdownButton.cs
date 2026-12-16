@@ -48,6 +48,15 @@ public class DropdownButton : MonoBehaviour
     void OnDisable()
     {
         allDropdowns.Remove(this);
+        if (anim != null) StopCoroutine(anim);
+        if (!canvasGroup) return;
+        isOpen = false;
+        anim = null;
+        canvasGroup.alpha = 0;
+        canvasGroup.interactable = canvasGroup.blocksRaycasts = false;
+        dropdownPanel.anchoredPosition = Vector2.zero;
+        root.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, dropdownButton.rect.height);
+        if (buttonImage) buttonImage.color = closedColor;
     }
 
     void Awake()

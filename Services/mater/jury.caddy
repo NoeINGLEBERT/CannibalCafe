@@ -3,7 +3,7 @@ handle /cannibalcafe/* {
 		header Cache-Control no-store
 		header X-Content-Type-Options nosniff
 		header Content-Type application/json
-		@unknown not path /cannibalcafe/v1/session /cannibalcafe/v1/bio /cannibalcafe/v1/reply /cannibalcafe/v1/conversations
+		@unknown not path /cannibalcafe/v1/session /cannibalcafe/v1/bio /cannibalcafe/v1/reply /cannibalcafe/v1/conversations /cannibalcafe/v1/speed-profile /cannibalcafe/v1/speed-reply /cannibalcafe/v1/speed-date
 		respond @unknown `{"error":"not_found"}` 404
 		@wrong_method not method POST
 		respond @wrong_method `{"error":"method_not_allowed"}` 405

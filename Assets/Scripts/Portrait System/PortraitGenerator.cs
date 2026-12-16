@@ -4,11 +4,16 @@ public static class PortraitGenerator
 {
     public static PortraitData Generate(PortraitDatabase db)
     {
+        return Generate(db, null);
+    }
+
+    public static PortraitData Generate(PortraitDatabase db, bool? isMale)
+    {
         PortraitData data = new PortraitData();
 
         data.bodyIndex = Random.Range(0, db.bodyPrefabs.Length);
 
-        data.isMale = Random.value > 0.5f;
+        data.isMale = isMale ?? (Random.value > 0.5f);
         int hairLength = data.isMale ? db.hairMale.Length : db.hairFemale.Length;
         data.hairIndex = Random.Range(0, hairLength);
 

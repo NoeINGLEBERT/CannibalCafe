@@ -67,6 +67,29 @@ public class OpenRouterChat : MonoBehaviour
             });
     }
 
+    internal IEnumerator RequestLines(string path, object payload, int count, int timeout,
+        Action<AiResult<string[]>> callback)
+    {
+        return Request(path, payload, timeout, result =>
+        {
+            if (!result.Success)
+            {
+                callback(result.AsFailure<string[]>());
+                return;
+            }
+
+            var lines = result.Value.lines;
+            if (lines == null || lines.Length != count || lines.Any(string.IsNullOrWhiteSpace))
+            {
+                callback(AiResult<string[]>.Failed("Le service IA a renvoyé un dialogue incomplet.",
+                    errorCode: "invalid_response"));
+                return;
+            }
+
+            callback(AiResult<string[]>.Succeeded(lines));
+        });
+    }
+
     private IEnumerator RequestText(string path, object payload, int timeout, Action<AiResult<string>> callback)
     {
         return Request(path, payload, timeout, result =>
@@ -264,6 +287,12 @@ public class OpenRouterChat : MonoBehaviour
         if (!string.IsNullOrWhiteSpace(buildRelayUrl))
             return buildRelayUrl;
 
+#if UNITY_STANDALONE_WIN && !UNITY_EDITOR && !CANNIBALCAFE_FELLOWSHIP
+        // A Windows prototype built before the relay is deployed can opt in at launch.
+        string runtimeUrl = Environment.GetEnvironmentVariable("CANNIBALCAFE_RELAY_URL");
+        if (TryNormalizeRelayUrl(runtimeUrl, out string url) && new Uri(url).Scheme == Uri.UriSchemeHttps)
+            return url;
+#endif
         return Debug.isDebugBuild ? LocalRelayUrl : null;
     }
 
@@ -298,6 +327,7 @@ public class OpenRouterChat : MonoBehaviour
         public string token;
         public int expiresIn;
         public string text;
+        public string[] lines;
         public List<AiConversation> conversations;
     }
 }

@@ -11,7 +11,8 @@ from aiohttp import web
 from game import Invalid, OPERATIONS, read_output, request_for
 
 PORT = 17871
-DEADLINES = {"bio": 40, "reply": 9, "conversations": 65}
+DEADLINES = {"bio": 40, "reply": 9, "conversations": 65,
+             "speed-profile": 40, "speed-reply": 9, "speed-date": 32}
 
 
 def error(code, status):
@@ -40,10 +41,11 @@ class GameServer:
 
     @asynccontextmanager
     async def capacity(self, operation):
-        if self.slots.locked() or (operation != "reply" and self.batch.locked()):
+        interactive = operation in ("reply", "speed-reply")
+        if self.slots.locked() or (not interactive and self.batch.locked()):
             raise web.HTTPTooManyRequests()
         async with self.slots:
-            if operation == "reply":
+            if interactive:
                 yield
             else:
                 async with self.batch:

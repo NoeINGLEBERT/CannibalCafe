@@ -14583,7 +14583,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!114 &817197396
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -14830,6 +14830,7 @@ GameObject:
   - component: {fileID: 823460750}
   - component: {fileID: 823460749}
   - component: {fileID: 823460748}
+  - component: {fileID: 823460752}
   m_Layer: 5
   m_Name: Canvas
   m_TagString: Untagged
@@ -14837,6 +14838,27 @@ GameObject:
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
   m_IsActive: 1
+--- !u!114 &823460752
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 823460747}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: c83aaaace7bdd05b59ede446212c7408, type: 3}
+  m_Name:
+  m_EditorClassIdentifier:
+  relay: {fileID: 1474227901}
+  sent: {fileID: 3399076124112369010, guid: 22680fa26b115fe44a705e127c3a54fc, type: 3}
+  received: {fileID: 7166081233839878990, guid: 49d9c0e1c1231f54ba8c78700689bd21, type: 3}
+  contact: {fileID: 3979548651371302041, guid: 6ec57457771c391498e49d6dbde1671b, type: 3}
+  checkRound: {fileID: 4809087386675601785, guid: 4bba2a83afae6c74fa88596a82cadb62, type: 3}
+  clink: {fileID: 8300000, guid: 3ae740cfa4ea0f3419df639759f48329, type: 3}
+  locked: {fileID: 21300000, guid: 8e38df97db853944a81b9cff48bbb2de, type: 3}
+  liked: {fileID: 21300000, guid: cf621493f09045c43817ce2e61b19cc2, type: 3}
+  disliked: {fileID: 21300000, guid: cc2beda26c0dfdf4dbf5fb269bcac03d, type: 3}
 --- !u!114 &823460748
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -20849,7 +20871,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!224 &1201283345
 RectTransform:
   m_ObjectHideFlags: 0
@@ -21963,7 +21985,7 @@ MonoBehaviour:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1272093870}
-  m_Enabled: 1
+  m_Enabled: 0
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 5ad02c0bb46d34f40984240f76de7ae6, type: 3}
   m_Name: 
@@ -25762,7 +25784,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 0
+  m_IsActive: 1
 --- !u!224 &1490444337
 RectTransform:
   m_ObjectHideFlags: 0

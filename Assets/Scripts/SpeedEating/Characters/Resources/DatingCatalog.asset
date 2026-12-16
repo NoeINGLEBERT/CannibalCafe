@@ -1,0 +1,29 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: c81c2584c762493fb41ba73c05143b3b, type: 3}
+  m_Name: DatingCatalog
+  m_EditorClassIdentifier:
+  portraits: {fileID: 11400000, guid: 7e3e105c3ed7118458e48397326ae9be, type: 2}
+  maleNames: {fileID: 4900000, guid: 1853b8d418fd1304fbee7f80cebaa93e, type: 3}
+  femaleNames: {fileID: 4900000, guid: f179c15d65e8b9c439b510f60eb9d43b, type: 3}
+  surnames: {fileID: 4900000, guid: 358c1036febf4d34d91ce99ad5101cc7, type: 3}
+  traits: {fileID: 4900000, guid: 74bcb48285be5ea47bfb604aa76a1638, type: 3}
+  occupations: {fileID: 4900000, guid: 52645ee6aa63cde4d86f201ff10f1056, type: 3}
+  primary: {fileID: 4900000, guid: 099f6e8abffb37a4b824dc1313a6ba62, type: 3}
+  secondary: {fileID: 4900000, guid: 044f7842e9f023743af02c7c6fe185a1, type: 3}
+  passionPrompts: {fileID: 4900000, guid: 3c0ea7ae72f8f594f811e2807e3558ae, type: 3}
+  opinionPrompts: {fileID: 4900000, guid: 48bd3c0f1170c8840b5118b60a9cd12e, type: 3}
+  jokerPrompts: {fileID: 4900000, guid: 4dccc8b4ed3688b498e3354838e5a696, type: 3}
+  lookingForPrompts: {fileID: 4900000, guid: ecc3820a4f5fccd499f199423e695938, type: 3}
+  passions: {fileID: 4900000, guid: 3de4791271b4fb84393bb116d699f0af, type: 3}
+  opinions: {fileID: 4900000, guid: 893bd551b31ff574fa25c19a4e17e309, type: 3}
+  lookingFor: {fileID: 4900000, guid: 21f4e88c2587ef940b4fac0ddddc05ec, type: 3}

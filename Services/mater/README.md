@@ -17,7 +17,7 @@ Le poste Windows de développement utilise la tâche planifiée `CannibalCafe-Ma
 
 ## Accès du jury
 
-L’API du jury est disponible à l’adresse `https://sylvian.ddns.net/cannibalcafe`. Caddy termine TLS et transmet les requêtes à `cannibalcafe-jury` par le socket Unix `/run/cannibalcafe-jury/http.sock`. Le service public applique les limites d’accès et transmet les trois opérations au service de jeu local.
+L’API du jury est disponible à l’adresse `https://sylvian.ddns.net/cannibalcafe`. Caddy termine TLS et transmet les requêtes à `cannibalcafe-jury` par le socket Unix `/run/cannibalcafe-jury/http.sock`. Le service public applique les limites d’accès et transmet les opérations de Fellowship et de [Speed Eating](../../docs/speed-eating-ia.md) au service de jeu local.
 
 Une session dure une heure et autorise 100 générations. Une adresse IP peut ouvrir 12 sessions par heure et utiliser jusqu’à 250 générations par jour. Le plafond commun est de 500 générations par jour UTC. SQLite conserve les compteurs et des empreintes de session et d’adresse. Les textes de jeu restent en mémoire pendant les requêtes.
 

@@ -5,7 +5,10 @@ apply from: '../shared/keepUnitySymbols.gradle'
 dependencies {
     implementation fileTree(dir: 'libs', include: ['*.jar'])
 // Android Resolver Dependencies Start
+    implementation 'androidx.credentials:credentials:1.5.0' // Assets/Editor/AccountDependencies.xml:3
+    implementation 'androidx.credentials:credentials-play-services-auth:1.5.0' // Assets/Editor/AccountDependencies.xml:4
     implementation 'com.google.android.gms:play-services-base:18.6.0' // Assets/Firebase/Editor/DatabaseDependencies.xml:17
+    implementation 'com.google.android.libraries.identity.googleid:googleid:1.1.1' // Assets/Editor/AccountDependencies.xml:5
     implementation 'com.google.firebase:firebase-analytics:22.4.0' // Assets/Firebase/Editor/MessagingDependencies.xml:15
     implementation 'com.google.firebase:firebase-app-unity:12.10.0' // Assets/Firebase/Editor/AppDependencies.xml:22
     implementation 'com.google.firebase:firebase-auth:23.2.0' // Assets/Firebase/Editor/AuthDependencies.xml:13
