@@ -61,7 +61,6 @@ namespace CannibalCafe.SpeedEating
         internal void Probe(string isolation)
         {
             version = "QA." + isolation;
-            PhotonNetwork.PhotonServerSettings.AppSettings.FixedRegion = "eu";
         }
         internal void EndProbe() => Leave(null);
 #endif
@@ -100,9 +99,13 @@ namespace CannibalCafe.SpeedEating
             retryAt = Time.unscaledTime + 10;
             PhotonNetwork.AuthValues = new AuthenticationValues(account);
             PhotonNetwork.NickName = nickname;
-            if (PhotonNetwork.ConnectUsingSettings())
-                PhotonNetwork.GameVersion = version;
-            else menu.Notice("Unable to connect to the dining service.");
+            // Photon lists rooms per region and version. Keep both peers on the
+            // same lobby without changing the project's other multiplayer modes.
+            var settings = PhotonNetwork.PhotonServerSettings.AppSettings.CopyTo(new AppSettings());
+            settings.FixedRegion = "eu";
+            settings.AppVersion = version;
+            if (!PhotonNetwork.ConnectUsingSettings(settings))
+                menu.Notice("Unable to connect to the dining service.");
         }
 
         public override void OnConnectedToMaster()
