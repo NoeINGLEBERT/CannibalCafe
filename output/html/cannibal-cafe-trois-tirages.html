@@ -1,0 +1,392 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Cannibal Café · Trois tirages de Mater-IA</title>
+<style>
+:root{color-scheme:light dark;--paper:light-dark(#fffcf6,#1d1020);--ink:light-dark(#2b0a2b,#fffaf3);--soft:light-dark(#725767,#dabfce);--line:light-dark(#dec8c8,#5a3850);--accent:light-dark(#ad1b3b,#ff92a2);--fill:light-dark(#f8e9e7,#382038);--selected:light-dark(#2b0a2b,#fbecd5);--inside:light-dark(#fffaf3,#301b2d)}
+*{box-sizing:border-box}
+body{margin:0;color:var(--ink);background:var(--paper);border-top:5px solid var(--accent);font-family:system-ui,-apple-system,Segoe UI,sans-serif;line-height:1.48}
+main{width:min(1140px,93%);margin:0 auto 2.7rem}
+header,footer,.head,.title{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{padding:18px 0 13px;border-bottom:1px solid var(--line);font-size:.82rem;color:var(--soft)}
+header strong{font:1.27rem Georgia,serif;color:var(--ink)}
+h1,h2,h3,p{margin:0}
+.title{padding:1.4rem 0 1.25rem}
+h1{font:normal clamp(1.95rem,3.8vw,3rem)/1.07 Georgia,serif;letter-spacing:-.03em}
+.title p{font-size:.95rem;max-width:555px;color:var(--soft)}
+#roles{padding:0;border:none;min-inline-size:0;margin:0}
+legend{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden}
+.choices{display:grid;grid-template-columns:repeat(6,1fr);gap:8px}
+.choices label{position:relative;display:grid;place-items:center;min-height:44px;border:1px solid var(--line);border-radius:11px;gap:1px;cursor:pointer;padding:7px}
+.choices input{position:absolute;inset:0;opacity:0;width:100%;height:100%;margin:0;cursor:inherit}
+.choices strong{font-size:1.02rem;font-weight:600}
+.choices small{font-size:.75rem;color:var(--soft)}
+.choices label:has(input:checked){background:var(--selected);color:var(--inside);border-color:var(--selected)}
+.choices label:has(input:checked) small{color:inherit}
+.choices label:has(input:focus-visible){outline:3px solid var(--accent);outline-offset:3px}
+.choices label:hover{border-color:var(--accent)}
+.panel{margin-top:22px}
+.head{align-items:baseline;gap:4px 18px}
+h2{font:normal 1.78rem Georgia,serif}
+.head p{font-size:.91rem}
+.head strong{font-weight:550;margin-right:8px;color:var(--accent)}
+.statement{margin:.65rem 0 1rem;padding:10px 14px;border-left:3px solid var(--accent);background:var(--fill);font-size:1rem}
+.statement b{margin-right:12px;font-weight:600;font-size:.81rem;color:var(--accent)}
+.columns{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 28px}
+article{border-top:1.5px solid var(--accent);display:grid;grid-template-rows:subgrid;grid-row:span 7;overflow-wrap:anywhere;align-content:start}
+.limited article{grid-row:span 4}
+h3{font:normal 1.34rem Georgia,serif;padding:11px 0;color:var(--accent)}
+.block{padding:8px 0 9px;border-top:1px solid var(--line);font-size:.94rem}
+.block>strong{display:block;color:var(--soft);font-size:.76rem;letter-spacing:.01em;font-weight:580;margin-bottom:4px}
+.talk{border-top:none;padding-bottom:5px}
+.talk>strong{color:var(--accent)}
+.bubble{width:fit-content;padding:8px 13px;background:var(--fill);border-radius:4px 14px 14px 14px}
+.bubble+.bubble{margin-top:4px}
+details{margin-top:16px;border-top:1px solid var(--line);font-size:.92rem}
+summary{padding:12px 0;color:var(--accent);cursor:pointer;font-weight:600;min-height:44px}
+summary:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.same p{text-decoration:underline;text-decoration-color:var(--accent);text-decoration-thickness:1.5px;text-underline-offset:3px}
+.same small{display:block;color:var(--accent);font-size:.78rem;margin-top:6px}
+footer{margin-top:22px;border-top:1px solid var(--line);padding-top:13px;font-size:.83rem;color:var(--soft);align-items:flex-start}
+footer p{max-width:745px}
+footer span{font-variant-numeric:tabular-nums}
+@media (min-width:951px){.title p{max-width:47%}}
+@media (max-width:950px){.title p{max-width:100%}.columns{gap:0 18px}.choices small{font-size:.71rem}}
+@media (max-width:760px){.choices{grid-template-columns:repeat(3,1fr)}.columns{display:block}article{display:block;margin:10px 0 25px}.head p{width:100%}.title{padding:16px 0}.choices strong{font-size:.94rem}.choices small{font-size:.7rem}.statement b{display:block;margin-bottom:3px}}
+@media (max-width:400px){.choices{gap:5px}.choices label{padding:6px 1px}.choices small{font-size:.64rem}.title p, .block{font-size:.9rem}}
+@supports selector(label:has(input:checked)){
+#roles:has(input:checked) .panel{display:none}
+#roles:has(#who3:checked) #story3{display:block}
+#roles:has(#who2:checked) #story2{display:block}
+#roles:has(#who1:checked) #story1{display:block}
+#roles:has(#who4:checked) #story4{display:block}
+#roles:has(#who0:checked) #story0{display:block}
+#roles:has(#who5:checked) #story5{display:block}
+}
+@media print{details{display:none}body{border:0}.choices{display:none}#roles:has(input:checked) .panel{display:block;break-inside:avoid}.panel+.panel{break-before:page}.columns{display:grid;gap:0 12px}.title{padding:10px 0}article{display:grid;margin:0}.block{font-size:10pt}.head p{width:auto}}
+</style>
+</head>
+<body>
+<main>
+<header><strong>Cannibal Café</strong><span>Speed Eating &nbsp; / &nbsp; Essais du 16 décembre 2026</span></header>
+<div class="title"><h1>Même rôle, trois tirages</h1><p>Unity reprend les six mêmes rôles et les mêmes questions. Sur le relais du jeu, Mater-IA a donné 53 réponses de fiche distinctes sur 54. Chez Raphael, une réponse revient deux fois.</p></div>
+<fieldset id="roles">
+<legend>Choisis un personnage pour comparer les trois tirages</legend>
+<div class="choices"><label><input name="role" id="who3" type="radio" value="3" aria-controls="story3" checked><strong>Irene</strong><small>Fiche et chat</small></label>
+<label><input name="role" id="who2" type="radio" value="2" aria-controls="story2"><strong>Ted</strong><small>Fiche et chat</small></label>
+<label><input name="role" id="who1" type="radio" value="1" aria-controls="story1"><strong>Raphael</strong><small>Fiche et chat</small></label>
+<label><input name="role" id="who4" type="radio" value="4" aria-controls="story4"><strong>Laura</strong><small>Fiche et chat</small></label>
+<label><input name="role" id="who0" type="radio" value="0" aria-controls="story0"><strong>Julia</strong><small>Fiche seule</small></label>
+<label><input name="role" id="who5" type="radio" value="5" aria-controls="story5"><strong>Bernard</strong><small>Fiche seule</small></label></div>
+<section class="panel" id="story3">
+<div class="head"><h2>Irene</h2><p><strong>Indication de rôle</strong><span lang="en">Keep it casual. Slang in small doses.</span></p></div>
+<p class="statement"><b>Message du joueur après l’ouverture</b> <span lang="en">I lost a red notebook on the train. Ever lost anything?</span></p>
+<div class="columns">
+<article><h3>Tirage 01</h3>
+<div class="block"><strong>I owe you the story of</strong><p lang="en">that time we argued about lore rules</p></div>
+<div class="block"><strong>Convince me that</strong><p lang="en">lazy people deserve the poverty they choose</p></div>
+<div class="block"><strong>Instead of drinks, let's</strong><p lang="en">walk through that museum exhibit</p></div>
+<div class="block talk"><strong>Ouverture</strong><p lang="en" class="bubble">definately? cute mistake. what else do you always mess up?</p></div>
+<div class="block talk"><strong>Réponse au joueur</strong><p lang="en" class="bubble">Yeah, my scissors. Found them in a salon bin.</p></div>
+<div class="block talk"><strong>Rencontre suivante</strong><p lang="en" class="bubble">Do you remember where that notebook was when it vanished?</p></div>
+</article>
+<article><h3>Tirage 02</h3>
+<div class="block"><strong>I owe you the story of</strong><p lang="en">that table talk argument about fantasy settings</p></div>
+<div class="block"><strong>Convince me that</strong><p lang="en">the data proves structural barriers exist independently of choices</p></div>
+<div class="block"><strong>Instead of drinks, let's</strong><p lang="en">watch that documentary you recommended this weekend</p></div>
+<div class="block talk"><strong>Ouverture</strong><p lang="en" class="bubble">That typo is honestly very relatable and cute</p></div>
+<div class="block talk"><strong>Réponse au joueur</strong><p lang="en" class="bubble">Yeah, my hairbrush vanished in a taxi last month.</p></div>
+<div class="block talk"><strong>Rencontre suivante</strong><p lang="en" class="bubble">Did you leave that notebook somewhere specific?</p></div>
+</article>
+<article><h3>Tirage 03</h3>
+<div class="block"><strong>I owe you the story of</strong><p lang="en">that time I broke my character during a session</p></div>
+<div class="block"><strong>Convince me that</strong><p lang="en">hard work beats luck every single day</p></div>
+<div class="block"><strong>Instead of drinks, let's</strong><p lang="en">walk the botanical garden and talk about your research</p></div>
+<div class="block talk"><strong>Ouverture</strong><p lang="en" class="bubble">Oof, that typo was bold of you. What actually got typed out?</p></div>
+<div class="block talk"><strong>Réponse au joueur</strong><p lang="en" class="bubble">Yes, my favorite scissors vanished from a client's car last year.</p></div>
+<div class="block talk"><strong>Rencontre suivante</strong><p lang="en" class="bubble">Did you buy that notebook for writing?</p></div>
+</article>
+</div>
+<details><summary>Comparer avec les trois essais précédents en service isolé · 033eb43</summary>
+<div class="columns">
+<article><h3>Tirage 01</h3>
+<div class="block"><strong>I owe you the story of</strong><p lang="en">our disastrous fantasy campaign</p></div>
+<div class="block"><strong>Convince me that</strong><p lang="en">personal choices drive economic outcomes</p></div>
+<div class="block"><strong>Instead of drinks, let's</strong><p lang="en">tour the local museum</p></div>
+<div class="block talk"><strong>Ouverture</strong><p lang="en" class="bubble">typos are honestly more charming than perfection</p></div>
+<div class="block talk"><strong>Réponse au joueur</strong><p lang="en" class="bubble">Yeah, dropped my scissors at work once.</p></div>
+<div class="block talk"><strong>Rencontre suivante</strong><p lang="en" class="bubble">that notebook you dropped?</p></div>
+</article>
+<article><h3>Tirage 02</h3>
+<div class="block"><strong>I owe you the story of</strong><p lang="en">that weird tavern quest session last week</p></div>
+<div class="block"><strong>Convince me that</strong><p lang="en">people rarely get stuck due to bad choices</p></div>
+<div class="block"><strong>Instead of drinks, let's</strong><p lang="en">watch my sourdough starter fail spectacularly</p></div>
+<div class="block talk"><strong>Ouverture</strong><p lang="en" class="bubble">Does your phone actually eat keys or are you just rushing?</p></div>
+<div class="block talk"><strong>Réponse au joueur</strong><p lang="en" class="bubble">Yeah, my scissors yesterday. Found in the parking lot.</p></div>
+<div class="block talk"><strong>Rencontre suivante</strong><p lang="en" class="bubble">That red notebook? Did you check under your seat?</p></div>
+</article>
+<article><h3>Tirage 03</h3>
+<div class="block"><strong>I owe you the story of</strong><p lang="en">that weird stranger teaching me character arcs at 2am</p></div>
+<div class="block"><strong>Convince me that</strong><p lang="en">hard work beats bad luck most of the time</p></div>
+<div class="block"><strong>Instead of drinks, let's</strong><p lang="en">debate tax policy over coffee instead of wine</p></div>
+<div class="block talk"><strong>Ouverture</strong><p lang="en" class="bubble">So where does that usually leave you?</p></div>
+<div class="block talk"><strong>Réponse au joueur</strong><p lang="en" class="bubble">Yeah, my favorite scissors. Gone.</p></div>
+<div class="block talk"><strong>Rencontre suivante</strong><p lang="en" class="bubble">Did you buy that red notebook online?</p></div>
+</article>
+</div>
+</details></section>
+<section class="panel" id="story2">
+<div class="head"><h2>Ted</h2><p><strong>Indication de rôle</strong><span lang="en">write in lowercase. even names.</span></p></div>
+<p class="statement"><b>Message du joueur après l’ouverture</b> <span lang="en">My cat is called Hazel. Do you have a pet?</span></p>
+<div class="columns">
+<article><h3>Tirage 01</h3>
+<div class="block"><strong>Ask me about</strong><p lang="en">that weird paint job from sophomore year</p></div>
+<div class="block"><strong>My love language is</strong><p lang="en">leaving little notes in your coat pocket</p></div>
+<div class="block"><strong>I want someone who</strong><p lang="en">wears that one perfect vintage jacket</p></div>
+<div class="block talk"><strong>Ouverture</strong><p lang="en" class="bubble">plumbing sounds like it requires some serious elbow grease</p></div>
+<div class="block talk"><strong>Réponse au joueur</strong><p lang="en" class="bubble">no pets</p><p lang="en" class="bubble">hazel sounds nice</p></div>
+<div class="block talk"><strong>Rencontre suivante</strong><p lang="en" class="bubble">how did hazel end up with that name</p></div>
+</article>
+<article><h3>Tirage 02</h3>
+<div class="block"><strong>Ask me about</strong><p lang="en">the time i painted my roommate's shoulder</p></div>
+<div class="block"><strong>My love language is</strong><p lang="en">leaving you a note on the mirror</p></div>
+<div class="block"><strong>I want someone who</strong><p lang="en">picks out their socks before leaving</p></div>
+<div class="block talk"><strong>Ouverture</strong><p lang="en" class="bubble">so what pulled you into plumbing in the first place</p></div>
+<div class="block talk"><strong>Réponse au joueur</strong><p lang="en" class="bubble">no, just a very loud cactus</p><p lang="en" class="bubble">hazel sounds better than that</p></div>
+<div class="block talk"><strong>Rencontre suivante</strong><p lang="en" class="bubble">hazel sounds like a chill name. what kind is she?</p></div>
+</article>
+<article><h3>Tirage 03</h3>
+<div class="block"><strong>Ask me about</strong><p lang="en">my friend s messy face paint job last week</p></div>
+<div class="block"><strong>My love language is</strong><p lang="en">buying u a coffee before ur shift starts</p></div>
+<div class="block"><strong>I want someone who</strong><p lang="en">always tucks their shirt in even when relaxed</p></div>
+<div class="block talk"><strong>Ouverture</strong><p lang="en" class="bubble">plumbing is rough work. what made you pick that over the usual?</p></div>
+<div class="block talk"><strong>Réponse au joueur</strong><p lang="en" class="bubble">no pets yet</p><p lang="en" class="bubble">hazel sounds nice though</p></div>
+<div class="block talk"><strong>Rencontre suivante</strong><p lang="en" class="bubble">hazel sounds like a calm sort. does she have favorite naps?</p></div>
+</article>
+</div>
+<details><summary>Comparer avec les trois essais précédents en service isolé · 033eb43</summary>
+<div class="columns">
+<article><h3>Tirage 01</h3>
+<div class="block"><strong>Ask me about</strong><p lang="en">the weird festival body paint job</p></div>
+<div class="block"><strong>My love language is</strong><p lang="en">you fixing my collar when i dont ask</p></div>
+<div class="block"><strong>I want someone who</strong><p lang="en">never wears a plain white tshirt</p></div>
+<div class="block talk"><strong>Ouverture</strong><p lang="en" class="bubble">plumber huh, what's the messiest job you've ever fixed</p></div>
+<div class="block talk"><strong>Réponse au joueur</strong><p lang="en" class="bubble">no pets of my own rn</p><p lang="en" class="bubble">hazel sounds like she runs the house</p></div>
+<div class="block talk"><strong>Rencontre suivante</strong><p lang="en" class="bubble">hazel sounds like the kind that just sits there</p></div>
+</article>
+<article><h3>Tirage 02</h3>
+<div class="block"><strong>Ask me about</strong><p lang="en">the time i painted my shoulder backwards</p></div>
+<div class="block"><strong>My love language is</strong><p lang="en">texting you pictures of weird things i find outside</p></div>
+<div class="block"><strong>I want someone who</strong><p lang="en">wears one simple ring that catches the light just right</p></div>
+<div class="block talk"><strong>Ouverture</strong><p lang="en" class="bubble">plumbing feels like real problem solving, what do you fix most</p></div>
+<div class="block talk"><strong>Réponse au joueur</strong><p lang="en" class="bubble">no pets right now</p><p lang="en" class="bubble">hazel sounds like a name</p></div>
+<div class="block talk"><strong>Rencontre suivante</strong><p lang="en" class="bubble">did hazel just show up one day</p></div>
+</article>
+<article><h3>Tirage 03</h3>
+<div class="block"><strong>Ask me about</strong><p lang="en">the weird stain on my jacket from last week</p></div>
+<div class="block"><strong>My love language is</strong><p lang="en">when u fix my collar when im nervous</p></div>
+<div class="block"><strong>I want someone who</strong><p lang="en">adjusts their sleeves to show a nice watch</p></div>
+<div class="block talk"><strong>Ouverture</strong><p lang="en" class="bubble">plumbing is way less stressful than code right</p></div>
+<div class="block talk"><strong>Réponse au joueur</strong><p lang="en" class="bubble">nah no pets yet</p><p lang="en" class="bubble">probably just a plant though</p></div>
+<div class="block talk"><strong>Rencontre suivante</strong><p lang="en" class="bubble">does hazel actually let you pet her?</p></div>
+</article>
+</div>
+</details></section>
+<section class="panel" id="story1">
+<div class="head"><h2>Raphael</h2><p><strong>Indication de rôle</strong><span lang="en">Pick ONE word to emphasise.</span></p></div>
+<p class="statement"><b>Message du joueur après l’ouverture</b> <span lang="en">I play the cello on Thursday nights. What do you play?</span></p>
+<div class="columns">
+<article><h3>Tirage 01</h3>
+<div class="block"><strong>Change my mind about</strong><p lang="en">mandatory farm visits</p></div>
+<div class="block"><strong>I won't shut up about</strong><p lang="en">Sarah's yoga intro</p></div>
+<div class="block"><strong>Dinner at mine means</strong><p lang="en">you lighting that fire</p></div>
+<div class="block talk"><strong>Ouverture</strong><p lang="en" class="bubble">definitly? i actually love that habit</p></div>
+<div class="block talk"><strong>Réponse au joueur</strong><p lang="en" class="bubble">I don't play, just loud music at work.</p></div>
+<div class="block talk"><strong>Rencontre suivante</strong><p lang="en" class="bubble">so how did the CELLO thing end up?</p></div>
+</article>
+<article><h3>Tirage 02</h3>
+<div class="block"><strong>Change my mind about</strong><p lang="en">making factory tours mandatory before eating</p></div>
+<div class="block"><strong>I won't shut up about</strong><p lang="en">that weird sound my cat made during our walk</p></div>
+<div class="block"><strong>Dinner at mine means</strong><p lang="en">s'mores and stargazing in the backyard</p></div>
+<div class="block talk"><strong>Ouverture</strong><p lang="en" class="bubble">WHY did your phone think it knew you better than you do</p></div>
+<div class="block talk"><strong>Réponse au joueur</strong><p lang="en" class="bubble">I don’t, but I LOVE that sound.</p></div>
+<div class="block talk"><strong>Rencontre suivante</strong><p lang="en" class="bubble">so how was that cello practice after?</p></div>
+</article>
+<article><h3>Tirage 03</h3>
+<div class="block same"><strong>Change my mind about</strong><p lang="en">mandatory farm visits</p><small>Même texte qu’au tirage 01</small></div>
+<div class="block"><strong>I won't shut up about</strong><p lang="en">that first meditation app</p></div>
+<div class="block"><strong>Dinner at mine means</strong><p lang="en">building a campfire</p></div>
+<div class="block talk"><strong>Ouverture</strong><p lang="en" class="bubble">So your phone basically just types FOR you?</p></div>
+<div class="block talk"><strong>Réponse au joueur</strong><p lang="en" class="bubble">i don't play instruments but i FIX them</p></div>
+<div class="block talk"><strong>Rencontre suivante</strong><p lang="en" class="bubble">so who first handed you that cello?</p></div>
+</article>
+</div>
+<details><summary>Comparer avec les trois essais précédents en service isolé · 033eb43</summary>
+<div class="columns">
+<article><h3>Tirage 01</h3>
+<div class="block"><strong>Change my mind about</strong><p lang="en">forced factory tours and meat packing visits</p></div>
+<div class="block"><strong>I won't shut up about</strong><p lang="en">my three minute phone alarm before bed routine</p></div>
+<div class="block"><strong>Dinner at mine means</strong><p lang="en">sitting outside watching the actual fire burn down</p></div>
+<div class="block talk"><strong>Ouverture</strong><p lang="en" class="bubble">WAIT your typos are GOSPEL for me</p></div>
+<div class="block talk"><strong>Réponse au joueur</strong><p lang="en" class="bubble">I DO the three minute phone alarm thing</p></div>
+<div class="block talk"><strong>Rencontre suivante</strong><p lang="en" class="bubble">Thursday is when I get to hear your CELLO practice.</p></div>
+</article>
+<article><h3>Tirage 02</h3>
+<div class="block"><strong>Change my mind about</strong><p lang="en">mandatory farm tours for every chef hire</p></div>
+<div class="block"><strong>I won't shut up about</strong><p lang="en">that night Leo taught me breathing</p></div>
+<div class="block"><strong>Dinner at mine means</strong><p lang="en">roasting marshmallows in the backyard</p></div>
+<div class="block talk"><strong>Ouverture</strong><p lang="en" class="bubble">Do you ever panic when you send it? #TextingTerror</p></div>
+<div class="block talk"><strong>Réponse au joueur</strong><p lang="en" class="bubble">i dont play instruments man. just concrete and chaos</p></div>
+<div class="block talk"><strong>Rencontre suivante</strong><p lang="en" class="bubble">Do you PLAY the CELLO for fun?</p></div>
+</article>
+<article><h3>Tirage 03</h3>
+<div class="block"><strong>Change my mind about</strong><p lang="en">mandatory farm visits before eating meat</p></div>
+<div class="block"><strong>I won't shut up about</strong><p lang="en">the time I fell asleep during my first sit-down session</p></div>
+<div class="block"><strong>Dinner at mine means</strong><p lang="en">roasting marshmallows and watching your face light up</p></div>
+<div class="block talk"><strong>Ouverture</strong><p lang="en" class="bubble">you JUST hit send? That is CHAOS.</p></div>
+<div class="block talk"><strong>Réponse au joueur</strong><p lang="en" class="bubble">I don't! I just BUILD things.</p></div>
+<div class="block talk"><strong>Rencontre suivante</strong><p lang="en" class="bubble">How did you first get that cello?</p></div>
+</article>
+</div>
+</details></section>
+<section class="panel" id="story4">
+<div class="head"><h2>Laura</h2><p><strong>Indication de rôle</strong><span lang="en">Try a little sideways smile :)</span></p></div>
+<p class="statement"><b>Message du joueur après l’ouverture</b> <span lang="en">I love old bookstores. What's your favourite book?</span></p>
+<div class="columns">
+<article><h3>Tirage 01</h3>
+<div class="block"><strong>I can explain</strong><p lang="en">that time I broke my favorite bowl</p></div>
+<div class="block"><strong>My texting style is best described as</strong><p lang="en">sending a lonely smiley like :) instead of an emoji</p></div>
+<div class="block"><strong>An essential to a successful first date is</strong><p lang="en">finding out we both grew up with chickens</p></div>
+<div class="block talk"><strong>Ouverture</strong><p lang="en" class="bubble">what is it that you fixed?</p></div>
+<div class="block talk"><strong>Réponse au joueur</strong><p lang="en" class="bubble">Moby-Dick, obviously.</p><p lang="en" class="bubble">What kind of books do you hunt for? :)</p></div>
+<div class="block talk"><strong>Rencontre suivante</strong><p lang="en" class="bubble">Who took you to those bookstores last time?</p></div>
+</article>
+<article><h3>Tirage 02</h3>
+<div class="block"><strong>I can explain</strong><p lang="en">the cracked bowl I made last Tuesday</p></div>
+<div class="block"><strong>My texting style is best described as</strong><p lang="en">my smiley face like :) instead of hearts</p></div>
+<div class="block"><strong>An essential to a successful first date is</strong><p lang="en">watching you actually eat the soup</p></div>
+<div class="block talk"><strong>Ouverture</strong><p lang="en" class="bubble">how'd you end up fixing pipes?</p></div>
+<div class="block talk"><strong>Réponse au joueur</strong><p lang="en" class="bubble">Pride and Prejudice.</p><p lang="en" class="bubble">still got my copy.</p></div>
+<div class="block talk"><strong>Rencontre suivante</strong><p lang="en" class="bubble">what made you fall for bookstores?</p></div>
+</article>
+<article><h3>Tirage 03</h3>
+<div class="block"><strong>I can explain</strong><p lang="en">the time my friend showed me how to center a lumpy clay bowl</p></div>
+<div class="block"><strong>My texting style is best described as</strong><p lang="en">sending a quick smiley face like :) after a joke</p></div>
+<div class="block"><strong>An essential to a successful first date is</strong><p lang="en">when you save me the last piece of pie</p></div>
+<div class="block talk"><strong>Ouverture</strong><p lang="en" class="bubble">plumbing? What did you actually fix?</p></div>
+<div class="block talk"><strong>Réponse au joueur</strong><p lang="en" class="bubble">Ulysses.</p><p lang="en" class="bubble">long day though.</p></div>
+<div class="block talk"><strong>Rencontre suivante</strong><p lang="en" class="bubble">Do you ever lose track of time in those bookstores too?</p></div>
+</article>
+</div>
+<details><summary>Comparer avec les trois essais précédents en service isolé · 033eb43</summary>
+<div class="columns">
+<article><h3>Tirage 01</h3>
+<div class="block"><strong>I can explain</strong><p lang="en">that one bowl I cracked on the wheel</p></div>
+<div class="block"><strong>My texting style is best described as</strong><p lang="en">saying :D instead of using emojis (sorry)</p></div>
+<div class="block"><strong>An essential to a successful first date is</strong><p lang="en">him actually listening to my story about the farm</p></div>
+<div class="block talk"><strong>Ouverture</strong><p lang="en" class="bubble">Plumbers? So you deal with messes all day?</p></div>
+<div class="block talk"><strong>Réponse au joueur</strong><p lang="en" class="bubble">Ugh, why ask that.</p><p lang="en" class="bubble">The Great Gatsby (sigh).</p></div>
+<div class="block talk"><strong>Rencontre suivante</strong><p lang="en" class="bubble">what did you actually find in those bookstores?</p></div>
+</article>
+<article><h3>Tirage 02</h3>
+<div class="block"><strong>I can explain</strong><p lang="en">my cracked bowl that I glued back together</p></div>
+<div class="block"><strong>My texting style is best described as</strong><p lang="en">x) sending actual faces instead of just emojis</p></div>
+<div class="block"><strong>An essential to a successful first date is</strong><p lang="en">driving out of town to see the stars</p></div>
+<div class="block talk"><strong>Ouverture</strong><p lang="en" class="bubble">So plumbers, do you actually like the smell (ask)</p></div>
+<div class="block talk"><strong>Réponse au joueur</strong><p lang="en" class="bubble">Gone too long?</p><p lang="en" class="bubble">(checking)</p></div>
+<div class="block talk"><strong>Rencontre suivante</strong><p lang="en" class="bubble">What made you like old bookstores?</p></div>
+</article>
+<article><h3>Tirage 03</h3>
+<div class="block"><strong>I can explain</strong><p lang="en">the clay dust on my jeans (it is my Tuesday ritual)</p></div>
+<div class="block"><strong>My texting style is best described as</strong><p lang="en">a single smiley face at the end</p></div>
+<div class="block"><strong>An essential to a successful first date is</strong><p lang="en">walking through a quiet local farmers market together</p></div>
+<div class="block talk"><strong>Ouverture</strong><p lang="en" class="bubble">So you spend all day digging into pipes (does that count as plumbing?)</p></div>
+<div class="block talk"><strong>Réponse au joueur</strong><p lang="en" class="bubble">The Hobbit (it makes me calm).</p><p lang="en" class="bubble">Not that I am jealous.</p></div>
+<div class="block talk"><strong>Rencontre suivante</strong><p lang="en" class="bubble">Do you have a favorite section in those old bookstores?</p></div>
+</article>
+</div>
+</details></section>
+<section class="panel" id="story0">
+<div class="head"><h2>Julia</h2><p><strong>Indication de rôle</strong><span lang="en">Type fast. Let the odd typo slip.</span></p></div>
+<p class="statement">Seule la fiche de ce rôle a été générée dans ce scénario.</p>
+<div class="columns limited">
+<article><h3>Tirage 01</h3>
+<div class="block"><strong>Buy me a coffee and I'll explain</strong><p lang="en">that time I cracked my clay bowl</p></div>
+<div class="block"><strong>I'm the type of texter who</strong><p lang="en">always typo the word 'definitely' as definately</p></div>
+<div class="block"><strong>We'd probably get along if</strong><p lang="en">you seem chill but secretly plan pranks</p></div>
+</article>
+<article><h3>Tirage 02</h3>
+<div class="block"><strong>Buy me a coffee and I'll explain</strong><p lang="en">how my clay kept slipping off the table last month</p></div>
+<div class="block"><strong>I'm the type of texter who</strong><p lang="en">typo my way into sending 'loveyou' instead of 'love you'</p></div>
+<div class="block"><strong>We'd probably get along if</strong><p lang="en">you pull that little smirk when I drop a pen</p></div>
+</article>
+<article><h3>Tirage 03</h3>
+<div class="block"><strong>Buy me a coffee and I'll explain</strong><p lang="en">that time I glued my thumb to the clay</p></div>
+<div class="block"><strong>I'm the type of texter who</strong><p lang="en">typoed instead of typing but still hit send</p></div>
+<div class="block"><strong>We'd probably get along if</strong><p lang="en">you pick the weird snack without asking twice</p></div>
+</article>
+</div>
+<details><summary>Comparer avec les trois essais précédents en service isolé · 033eb43</summary>
+<div class="columns limited">
+<article><h3>Tirage 01</h3>
+<div class="block"><strong>Buy me a coffee and I'll explain</strong><p lang="en">why I sculpt clay every Sunday morning</p></div>
+<div class="block"><strong>I'm the type of texter who</strong><p lang="en">probaly hit send before checking the typo</p></div>
+<div class="block"><strong>We'd probably get along if</strong><p lang="en">you laugh when I tell you I stole your fries</p></div>
+</article>
+<article><h3>Tirage 02</h3>
+<div class="block"><strong>Buy me a coffee and I'll explain</strong><p lang="en">that one time my clay arm snapped off</p></div>
+<div class="block"><strong>I'm the type of texter who</strong><p lang="en">typo my words all the time lol</p></div>
+<div class="block"><strong>We'd probably get along if</strong><p lang="en">you pick the boring restaurant first</p></div>
+</article>
+<article><h3>Tirage 03</h3>
+<div class="block"><strong>Buy me a coffee and I'll explain</strong><p lang="en">that ugly clay lump I ruined</p></div>
+<div class="block"><strong>I'm the type of texter who</strong><p lang="en">always hit send before rereading it</p></div>
+<div class="block"><strong>We'd probably get along if</strong><p lang="en">you laugh loud then act shy</p></div>
+</article>
+</div>
+</details></section>
+<section class="panel" id="story5">
+<div class="head"><h2>Bernard</h2><p><strong>Indication de rôle</strong><span lang="en">Let an emoji do some of the talking.</span></p></div>
+<p class="statement">Seule la fiche de ce rôle a été générée dans ce scénario.</p>
+<div class="columns limited">
+<article><h3>Tirage 01</h3>
+<div class="block"><strong>Do you agree or disagree that</strong><p lang="en">people who lie to help me are right</p></div>
+<div class="block"><strong>I could stay up all night talking about</strong><p lang="en">my terrible attempt at building a bookshelf last weekend 🤡</p></div>
+<div class="block"><strong>The best nights are when</strong><p lang="en">you cut through my nonsense with one sharp joke 😂</p></div>
+</article>
+<article><h3>Tirage 02</h3>
+<div class="block"><strong>Do you agree or disagree that</strong><p lang="en">people secretly need others pulling their strings</p></div>
+<div class="block"><strong>I could stay up all night talking about</strong><p lang="en">that wild weekend I glued my own bookshelf together 📚</p></div>
+<div class="block"><strong>The best nights are when</strong><p lang="en">you challenge every assumption I make while laughing</p></div>
+</article>
+<article><h3>Tirage 03</h3>
+<div class="block"><strong>Do you agree or disagree that</strong><p lang="en">we should always be pushed around for our own benefit</p></div>
+<div class="block"><strong>I could stay up all night talking about</strong><p lang="en">my totally disastrous first attempt at building a bookshelf</p></div>
+<div class="block"><strong>The best nights are when</strong><p lang="en">she laughs so hard at every little joke I make</p></div>
+</article>
+</div>
+<details><summary>Comparer avec les trois essais précédents en service isolé · 033eb43</summary>
+<div class="columns limited">
+<article><h3>Tirage 01</h3>
+<div class="block"><strong>Do you agree or disagree that</strong><p lang="en">people deserve to be steered toward better choices</p></div>
+<div class="block"><strong>I could stay up all night talking about</strong><p lang="en">sanding down uneven wood until it finally feels smooth</p></div>
+<div class="block"><strong>The best nights are when</strong><p lang="en">someone with sharp opinions actually makes me laugh out loud</p></div>
+</article>
+<article><h3>Tirage 02</h3>
+<div class="block"><strong>Do you agree or disagree that</strong><p lang="en">you should always force people to do what's best for them</p></div>
+<div class="block"><strong>I could stay up all night talking about</strong><p lang="en">that ugly but successful bookshelf I built in my garage</p></div>
+<div class="block"><strong>The best nights are when</strong><p lang="en">they pick the weirdest restaurant without asking anyone else</p></div>
+</article>
+<article><h3>Tirage 03</h3>
+<div class="block"><strong>Do you agree or disagree that</strong><p lang="en">people being gently nudged toward better habits</p></div>
+<div class="block"><strong>I could stay up all night talking about</strong><p lang="en">that messy basement renovation I kept redoing 😂</p></div>
+<div class="block"><strong>The best nights are when</strong><p lang="en">someone sharp laughs at my terrible jokes</p></div>
+</article>
+</div>
+</details></section>
+</fieldset>
+<footer><p>Textes anglais reproduits sans correction. Les trois tirages affichés proviennent des trois essais terminés sur le relais du jeu. Un autre essai s’est arrêté sur une fiche refusée. Le client de diagnostic envoie les mêmes messages du joueur. Les personnages répondent à chaque fois via Mater-IA. Cette page se consulte hors ligne.</p><span>Client 2f4a758 &nbsp; / &nbsp; Relais du jeu 8adbeb3</span></footer>
+</main></body></html>
