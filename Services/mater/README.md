@@ -21,7 +21,7 @@ Le poste Windows de développement utilise la tâche planifiée `CannibalCafe-Ma
 
 L’API du jury est disponible à l’adresse `https://sylvian.ddns.net/cannibalcafe`. Caddy termine TLS et transmet les requêtes à `cannibalcafe-jury` par le socket Unix `/run/cannibalcafe-jury/http.sock`. Le service public applique les limites d’accès et transmet les opérations de Fellowship et de [Speed Eating](../../docs/speed-eating-ia.md) au service de jeu local.
 
-Une session dure une heure et autorise 100 générations. Une adresse IP peut ouvrir 12 sessions par heure et utiliser jusqu’à 250 générations par jour. Le plafond commun est de 500 générations par jour UTC. SQLite conserve les compteurs et des empreintes de session et d’adresse. Les textes de jeu restent en mémoire pendant les requêtes.
+Pour les essais, une session d’une heure autorise 3 600 générations. Une adresse IP peut ouvrir 120 sessions par heure et utiliser jusqu’à 25 000 générations par jour. Le plafond commun est de 50 000 générations et 5 000 sessions par jour UTC. SQLite conserve les compteurs et des empreintes de session et d’adresse. Les messages des joueurs restent en mémoire pendant les requêtes. Le service garde en mémoire des empreintes temporaires des accroches et introductions qu’il génère. Les deux créneaux de calcul simultanés restent en place, dont un au maximum pour les générations en arrière-plan.
 
 Sur Mater-IA, après l’installation privée, branche Caddy et active le service du jury avec cette commande.
 
@@ -41,7 +41,7 @@ Pour rouvrir l’accès à l’URL déjà configurée, lance `sudo systemctl ena
 
 ## Vérification
 
-Pour Speed Eating, lance `python3 Services/mater/verify_speed.py` via le tunnel ou ajoute `--base-url https://sylvian.ddns.net/cannibalcafe` pour tester le chemin public depuis le poste de développement. Le script utilise des profils fictifs et mesure le délai de réponse avant la simulation de frappe. Le test public consomme une session et des générations du quota.
+Pour Speed Eating, lance `python3 Services/mater/verify_speed.py` via le tunnel ou ajoute `--base-url https://sylvian.ddns.net/cannibalcafe` pour tester le chemin public depuis le poste de développement. Le script utilise des profils fictifs et mesure le délai de réponse avant la simulation de frappe. Le test public consomme une session et des générations du quota. Avec `--variety`, le même rôle joue quatre fois plusieurs situations à l’identique. Sur la machine qui héberge Ollama, `python3 Services/mater/verify_speed.py --staging --variety` lance temporairement la version de travail sur la boucle locale, sans interrompre le service installé.
 
 Sur le poste de développement, ouvre le tunnel et exécute `python3 Services/mater/verify.py` depuis la racine du dépôt. Pour vérifier le parcours et chronométrer les réponses par l’API publique, utilise cette commande.
 
