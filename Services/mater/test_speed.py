@@ -39,7 +39,10 @@ class SpeedEatingTests(unittest.TestCase):
         self.assertNotIn("subjects", model_input["speaker"])
         self.assertNotIn("prompts", model_input["speaker"]["profile"])
         self.assertNotIn("answers", model_input["speaker"]["profile"])
-        self.assertEqual(model_input["answer_order"][0], {"complete": "Ask me about ___", "about": "Baking"})
+        first = model_input["answer_order"][0]
+        self.assertEqual(first["complete"], "Ask me about ___")
+        self.assertEqual(first["about"], "Baking")
+        self.assertIn("angle", first)
         lines = ["fresh bread on sunday", "playing piano after dinner", "picnics in the woods"]
         self.assertEqual(read_output("speed-profile", data, result(lines)), {"lines": lines})
         full = ["Ask me about fresh bread on sunday", "I go crazy for playing piano after dinner",
@@ -149,35 +152,102 @@ class SpeedEatingTests(unittest.TestCase):
         request = request_for("speed-reply", self.reply, "local")
         self.assertIn("latest message", request["messages"][0]["content"])
         sent = json.loads(request["messages"][1]["content"])
-        self.assertEqual(sent["memories"], [self.memory])
+        self.assertEqual(sent["memories"], [])
         self.assertEqual(sent["confirmed_exchanges"][0]["texts"][0]["from"], "Alex 4")
         self.assertEqual(sent["reply_to"], "What did Alex 4 say?")
         self.assertNotIn("subjects", sent["partner"])
         self.assertEqual(sent["speaker"]["primary"], "Lowercase only")
         self.assertEqual(read_output("speed-reply", self.reply, result(["a tart 😊"])), {"lines": ["a tart 😊"]})
-        wrong = read_output("speed-reply", self.reply, result(["you mentioned the tart"]))
-        self.assertIn("alex said", wrong["lines"][0])
-        self.assertIn("split a tart", wrong["lines"][0])
+        with self.assertRaises(Invalid):
+            read_output("speed-reply", self.reply, result(["you mentioned the tart"]))
 
-    def test_memory_cannot_give_another_dates_scarf_to_the_player(self):
-        memory = self.reply["memories"][0]
-        memory["bName"] = "Sam Fox"
-        memory["messages"][0]["text"] = "I left my blue scarf at the jazz club."
+    def test_artificial_prepared_quotes_are_never_returned(self):
+        self.memory["bName"] = "Sam Fox"
+        self.memory["messages"][0]["text"] = "I left my blue scarf at the jazz club."
         self.reply["history"] = [{"senderIndex": 3, "text": "What did Sam forget?"}]
+        for bad in ("That blue scarf of yours. Still sitting at the booth.", "Your blue scarf.",
+                    "It was my scarf.", "I lost the blue scarf", "That scarf is ours.", "Mine. A scarf."):
+            with self.subTest(line=bad), self.assertRaises(Invalid):
+                read_output("speed-reply", self.reply, result([bad]))
+        self.assertEqual(read_output("speed-reply", self.reply, result(["They left a blue scarf."]))["lines"],
+                         ["they left a blue scarf."])
 
-        def recall(line):
-            return read_output("speed-reply", self.reply, result([line]))["lines"][0]
+    def test_reunion_remembers_the_other_writer_even_on_an_empty_chat(self):
+        shared = {"a": 3, "b": 2, "aName": "Alex 3", "bName": "Alex 2",
+                  "messages": [{"senderIndex": 2, "text": "Do you like jazz?"},
+                               {"senderIndex": 3, "text": "My cat is called Hazel."},
+                               {"senderIndex": 2, "text": "I love old bookstores."},
+                               {"senderIndex": 3, "text": "bye"}]}
+        self.reply["memories"].append(shared)
+        for history in ([], [{"senderIndex": 3, "text": "hey!"}]):
+            self.reply["history"] = history
+            request = request_for("speed-reply", self.reply, "local")
+            sent = json.loads(request["messages"][1]["content"])
+            self.assertEqual(sent["memories"], [])
+            self.assertEqual(sent["partner_detail"], {"from": "Alex 3", "text": "My cat is called Hazel."})
+            self.assertEqual(sent["include_exact_detail"], "Hazel")
+            self.assertNotIn("opening_focus", sent)
+            self.assertNotIn("confirmed_exchanges", sent)
+            self.assertIn("reunion", request["messages"][0]["content"])
+            with self.assertRaises(Invalid):
+                read_output("speed-reply", self.reply, result(["do you like jazz?"]))
+            with self.assertRaises(Invalid):
+                read_output("speed-reply", self.reply, result(["How is your terrier?"]))
+            self.assertEqual(read_output("speed-reply", self.reply, result(["How is Hazel?"]))["lines"], ["how is hazel?"])
+        shared["messages"][1]["text"] = "I lost a red notebook on the train. Have you ever lost anything?"
+        self.reply["history"] = [{"senderIndex": 3, "text": "Do you remember me?"}]
+        payload = json.loads(request_for("speed-reply", self.reply, "local")["messages"][1]["content"])
+        self.assertEqual(payload["include_exact_detail"], "notebook")
+        self.assertEqual(payload["partner_detail"]["from"], "Alex 3")
 
-        for line in ("That blue scarf of yours. Still sitting on that booth chair.", "Your blue scarf.",
-                     "It was my scarf.", "I lost the blue scarf", "That scarf is ours.", "Mine. A scarf."):
-            with self.subTest(line=line):
-                self.assertEqual(recall(line), "sam said “i left my blue scarf at the jazz club.”")
-        self.assertEqual(recall("They left a blue scarf."), "they left a blue scarf.")
-        memory["messages"][0]["text"] += " Near the stage." * 7
-        clipped = recall("Your blue scarf.")
-        self.assertTrue(clipped.startswith("sam said “i left my blue scarf"))
-        self.assertTrue(clipped.endswith("…”"))
-        self.assertLessEqual(len(clipped), 140)
+    def test_openers_have_a_choice_of_four_facts_and_random_sampling(self):
+        from unittest.mock import patch
+        with patch("game.secrets.randbits", side_effect=[11, 12, 13, 14]):
+            focuses = []
+            for slot in range(4):
+                request = request_for("speed-reply", {**self.reply, "focus": slot}, "local")
+                self.assertEqual(request["options"]["seed"], slot + 11)
+                sent = json.loads(request["messages"][1]["content"])
+                self.assertEqual(sent["opening_focus"]["from"], "Alex 3")
+                self.assertEqual(sent["memories"], [])
+                self.assertNotIn("can we split a tart?", request["messages"][1]["content"])
+                focuses.append(sent["opening_focus"])
+            self.assertEqual([m["answer"] for m in focuses[:3]], self.partner["profile"]["answers"])
+            self.assertEqual(focuses[3]["occupation"], self.partner["profile"]["occupation"])
+
+    def test_double_is_two_messages_from_the_model(self):
+        self.reply.update(history=[{"senderIndex": 3, "text": "Do you sing?"}], bubbles=2)
+        request = request_for("speed-reply", self.reply, "local")
+        self.assertEqual(request["format"]["properties"]["lines"]["minItems"], 2)
+        self.assertIn("TWO", request["messages"][0]["content"])
+        pair = ["only when the neighbours are out", "they just moved out actually"]
+        self.assertEqual(read_output("speed-reply", self.reply, result(pair))["lines"], pair)
+        for lines in (pair[:1], [pair[0], pair[0]], ["i'm a chatbot", pair[1]]):
+            with self.assertRaises(Invalid):
+                read_output("speed-reply", self.reply, result(lines))
+        for change in ({"history": []}, {"secondsLeft": 10}, {"bubbles": True}, {"bubbles": 3},
+                       {"focus": -1}, {"focus": 4}, {"focus": "music"}):
+            with self.subTest(change=change), self.assertRaises(Invalid):
+                request_for("speed-reply", {**self.reply, **change}, "local")
+
+    def test_personal_question_uses_the_generated_anecdote(self):
+        self.speaker["profile"]["answers"][0] = "the pastry I found on the roof of a bus"
+        self.reply["history"] = [{"senderIndex": 3, "text": "Tell me about your baking story"}]
+        request = request_for("speed-reply", self.reply, "local")
+        sent = json.loads(request["messages"][1]["content"])
+        self.assertEqual(sent["my_card_detail"]["my_answer"], self.speaker["profile"]["answers"][0])
+        self.assertNotIn("piano", request["messages"][1]["content"])
+        self.reply["history"][-1]["text"] = "Do you have any pets?"
+        sent = json.loads(request_for("speed-reply", self.reply, "local")["messages"][1]["content"])
+        self.assertNotIn("my_card_detail", sent)
+
+    def test_incomplete_card_needs_a_new_generation(self):
+        self.speaker["profile"]["prompts"][2] = "The best nights are when"
+        self.speaker["profile"]["answers"] = [None] * 3
+        data = {"speaker": self.speaker}
+        for line in ("someone who remembers my dog's name", "when I see the", "when we go out"):
+            with self.subTest(line=line), self.assertRaises(Invalid):
+                read_output("speed-profile", data, result(["a runaway recipe", "dancing slowly", line]))
 
     def test_rejects_leaked_roles_foreign_memories_and_unsupported_options(self):
         stranger = dict(self.memory, a=5)

@@ -28,8 +28,29 @@ namespace CannibalCafe.SpeedEating
                 {
                     if (seat == 0 && typing && firstDot < 0) firstDot = now;
                 }) { Rehearse = true };
+            // Numeric markers are only a test transport for the delivery clock.
+            // Neither release build contains this code.
+            int cards = 0, calls = 0;
+            bool available = false, chats = true;
+            host.TestTransport = (route, count) =>
+            {
+                if (route == "speed-profile" && ++cards == 3 && !available) return null;
+                if (route == "speed-reply" && !chats) return null;
+                calls++;
+                return Enumerable.Range(1, count).Select(i => $"model {route} marker {calls} part {i}").ToArray();
+            };
             host.Start(2);
+            for (int i = 0; i < 80 && here.model == ModelState.Ready; i++) yield return null;
+            Check(here.model == ModelState.Unavailable && here.completed == 2, "model pause in lobby");
+            host.Pause(true);
+            host.Handle(1, here.version, Intent.RetryModel, 0, null);
+            host.Pause(false);
+            Check(here.model == ModelState.Unavailable && cards == 3, "rejoin preserves model pause");
+            available = true;
+            host.Handle(1, here.version, Intent.RetryModel, 0, null);
+            Check(here.model == ModelState.Retrying, "guest initiates retry");
             for (int i = 0; i < 80 && here.completed < 6; i++) yield return null;
+            Check(cards == 7 && here.completed == 6 && here.model == ModelState.Ready, "only retry failed profile");
             void BothReady()
             {
                 host.Handle(0, here.version, Intent.Ready, 1, null);
@@ -73,8 +94,28 @@ namespace CannibalCafe.SpeedEating
             Check(incoming.Count == 1 && firstDot - start >= 3300 && stamps[0] - firstDot >= 1750, "visible typing time");
             int version = here.version;
             void Say(string text) => host.Handle(0, version, Intent.Message, 0, text);
+            chats = false;
             Say("Any music?");
+            yield return Elapse(1600);
+            Check(here.model == ModelState.Unavailable && incoming.Count == 1, "no offline reply");
+            int deadline = here.deadline;
+            int frozen = here.remaining;
+            Say("Something for a rainy afternoon");
+            now += 69000;
+            host.Tick();
+            host.Resync();
+            Check(here.phase == Stage.Chat && here.remaining == frozen && frozen > 0 &&
+                  incoming.Count == 1 && here.recent.Length == 2,
+                "chat and transcript held longer than the round");
+            chats = true;
+            host.Handle(0, version, Intent.RetryModel, 0, null);
             yield return Elapse(17500, 3);
+            Check(here.model == ModelState.Ready && here.deadline >= deadline + 69000, "retry restores clock");
+            host.Resync();
+            Check(here.recent.Count(n => n.sent && n.text == "Something for a rainy afternoon") == 1,
+                "message in flight delivered once");
+            Debug.Log("DINNER MODEL PAUSE PASSED lobby, guest retry, chat, host retry");
+            int extraPause = here.deadline - deadline;
             Check(incoming.Count == 3 && stamps[2] - stamps[1] > 1100 && stamps[2] - stamps[1] <= 4200, "two distinct deliveries");
             Say("How old are you?");
             yield return Elapse(9300, 4);
@@ -82,21 +123,22 @@ namespace CannibalCafe.SpeedEating
             Say("Any music?");
             yield return Elapse(9200, 5);
             Check(incoming.Count == 5, "first half of second double");
+            string pending = incoming[4].Replace("part 1", "part 2");
             host.Handle(0, version, Intent.Typing, 1, null);
             yield return Elapse(1250);
             Say("Thanks");
-            yield return Elapse(11500);
-            Check(here.phase == Stage.Chat && incoming.Count == 6 &&
-                new[] { "anytime", "meant", "course" }.Any(word => incoming[5].ToLowerInvariant().Contains(word)),
+            yield return Elapse(14500, 7);
+            Check(here.phase == Stage.Chat && incoming.Count == 7 && !incoming.Contains(pending) &&
+                incoming[5].EndsWith("part 1") && incoming[6] == incoming[5].Replace("part 1", "part 2"),
                 "cancel second half and answer instead");
             host.Resync();
-            Check(here.recent.Count(n => !n.sent) == 6 &&
+            Check(here.recent.Count(n => !n.sent) == 7 &&
                   here.recent.Where(n => !n.sent).Select(n => n.text).SequenceEqual(incoming), "restore delivered lines only");
             now = here.deadline - 700;
             Say("Any music?");
             yield return Elapse(1400);
-            Check(here.phase != Stage.Chat && incoming.Count == 6, "no late bubble");
-            Debug.Log($"DINNER TIMING PASSED dots={firstDot - start} first={stamps[0] - start} gap={stamps[2] - stamps[1]}");
+            Check(here.phase != Stage.Chat && incoming.Count == 7, "no late bubble");
+            Debug.Log($"DINNER TIMING PASSED dots={firstDot - start} first={stamps[0] - start} gap={stamps[2] - stamps[1]} held={extraPause}");
 
             if (!Environment.GetCommandLineArgs().Contains("-cafeRelay")) yield break;
             var relay = UnityEngine.Object.FindFirstObjectByType<OpenRouterChat>(FindObjectsInactive.Include);

@@ -14,7 +14,7 @@ namespace CannibalCafe.SpeedEating
     {
         private const byte Command = 41, Snapshot = 42, Line = 43, Composing = 44, Presence = 45, ResumeCheck = 46;
         private const int GraceSeconds = 120;
-        private const string HostKey = "dinnerHost", ModeKey = "mode", Mode = "SpeedEating.v2";
+        private const string HostKey = "dinnerHost", ModeKey = "mode", Mode = "SpeedEating.v3";
         private readonly Dictionary<string, string> rooms = new();
         private DiningMenu menu;
         private DinnerClient client;
@@ -37,6 +37,17 @@ namespace CannibalCafe.SpeedEating
         internal Stage TestPhase => client.Phase;
         internal int TestOpponent => host.GuestProfile;
         internal bool TestPaused => Paused;
+        internal ModelState TestModel => client.Model;
+        internal bool TestOutage()
+        {
+            if (host == null || !host.WithModel) return false;
+            host.TestTransport = (_, _) =>
+            {
+                host.TestTransport = null;
+                return null;
+            };
+            return true;
+        }
         internal bool TestJoined => atTable && !leaving && !reconnecting && PhotonNetwork.InRoom;
         internal string TestRoom
         {
@@ -61,8 +72,9 @@ namespace CannibalCafe.SpeedEating
         {
             this.menu = menu;
             this.relay = relay;
-            connection = new DinnerConnection(transform, () => Leave(null));
             client = new DinnerClient(view, () => Leave(null), Send, menu.Completed);
+            connection = new DinnerConnection(transform, () => Leave(null),
+                () => Send(client.Version, Intent.RetryModel, 0, null));
             PhotonNetwork.KeepAliveInBackground = GraceSeconds;
         }
 
@@ -439,6 +451,12 @@ namespace CannibalCafe.SpeedEating
                 }
                 return;
             }
+            if (client.Model != ModelState.Ready)
+            {
+                connection.ShowModel(client.Model);
+                return;
+            }
+            connection.Hide();
             host?.Tick();
             client.Tick(PhotonNetwork.ServerTimestamp);
         }
@@ -447,7 +465,8 @@ namespace CannibalCafe.SpeedEating
 
         private bool Send(int version, Intent intent, int value, string text)
         {
-            if (!atTable || leaving || Paused) return false;
+            if (!atTable || leaving || Paused ||
+                (client.Model != ModelState.Ready && intent != Intent.RetryModel)) return false;
             if (host != null)
             {
                 host.Handle(0, version, intent, value, text);

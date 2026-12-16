@@ -38,7 +38,7 @@ namespace CannibalCafe.SpeedEating
             Debug.Log("DINNER PROBE starting " + (guest ? "guest" : "host"));
             var view = canvas.GetComponent<CafeLobby>().CreateView();
             var relay = UnityEngine.Object.FindFirstObjectByType<OpenRouterChat>(FindObjectsInactive.Include);
-            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-localDialogue") >= 0) relay = null;
+            bool outage = !guest && Array.IndexOf(Environment.GetCommandLineArgs(), "-cafeOutage") >= 0;
             var menu = new DiningMenu(canvas, () => {}, _ => {}, () => {});
             var network = canvas.gameObject.AddComponent<DiningNetwork>();
             foreach (var panel in new[] { "LoadingPanel", "AccountPanel" }) canvas.Find(panel).gameObject.SetActive(false);
@@ -63,9 +63,34 @@ namespace CannibalCafe.SpeedEating
             }
 
             Debug.Log("DINNER PROBE joined");
+            int incidents = 0;
+            IEnumerator ServicePause()
+            {
+                float started = Time.realtimeSinceStartup;
+                bool tapped = false;
+                Debug.Log("DINNER PROBE service paused");
+                while (network.TestModel != ModelState.Ready)
+                {
+                    if (Time.realtimeSinceStartup - started > 65) throw new Exception("Service unavailable");
+                    if (guest && !tapped && network.TestModel == ModelState.Unavailable &&
+                        !network.TestPaused && Time.realtimeSinceStartup - started > 8)
+                    {
+                        var button = canvas.Find("Connection notice/Retry").GetComponent<Button>();
+                        if (!button.isActiveAndEnabled || !button.IsInteractable())
+                            throw new Exception("Missing model retry");
+                        button.onClick.Invoke();
+                        tapped = true;
+                        Debug.Log("DINNER PROBE guest retry");
+                    }
+                    yield return null;
+                }
+                incidents++;
+                Debug.Log("DINNER PROBE service restored " + incidents);
+            }
             view.Ready();
             while (network.TestPhase == Stage.Lobby)
             {
+                if (network.TestModel != ModelState.Ready) yield return ServicePause();
                 if (Time.realtimeSinceStartup > stop + 100) throw new Exception("Probe reservation timed out");
                 yield return null;
             }
@@ -83,6 +108,13 @@ namespace CannibalCafe.SpeedEating
             {
                 if (Time.realtimeSinceStartup > stop || network.TestPhase == Stage.Lobby)
                     throw new Exception("Probe interrupted: " + network.TestPhase);
+                if (network.TestModel != ModelState.Ready && !network.TestPaused)
+                {
+                    float began = Time.realtimeSinceStartup;
+                    yield return ServicePause();
+                    since += Time.realtimeSinceStartup - began;
+                    continue;
+                }
                 if (network.TestPaused != waiting)
                 {
                     waiting = network.TestPaused;
@@ -123,6 +155,7 @@ namespace CannibalCafe.SpeedEating
                 if (!waiting && stage == Stage.Chat && (CafeNavigation.Desktop || !input.isFocused))
                 {
                     float t = Time.realtimeSinceStartup - since;
+                    if (outage && t > 13 && t < 14 && network.TestOutage()) outage = false;
                     if (!first && t > (guest ? 16 : 14))
                     {
                         first = true;
@@ -132,6 +165,12 @@ namespace CannibalCafe.SpeedEating
                         yield return new WaitForSecondsRealtime(1.35f);
                         if (!waiting && send.IsInteractable() && (CafeNavigation.Desktop || !input.isFocused))
                             send.onClick.Invoke();
+                        if (input.text != "")
+                        {
+                            if (network.TestModel == ModelState.Ready) throw new Exception("Test message was not sent");
+                            Debug.Log("DINNER PROBE held draft");
+                            first = false;
+                        }
                     }
                     if (!second && t > 28)
                     {

@@ -8,16 +8,25 @@ using static CannibalCafe.SpeedEating.DatingCatalog;
 
 namespace CannibalCafe.SpeedEating
 {
-    // One instance per table, owned by the Photon host. The private roles stay here.
+    internal enum ModelState { Ready, Unavailable, Retrying }
+
+    // One instance per table, owned by the Photon host. All public answers,
+    // openers, follow-ups and background conversations come from the relay.
     public sealed class SpeedEatingAI
     {
         readonly OpenRouterChat relay;
         readonly DatingCharacter[] cast;
         readonly int[] openingSequence = new int[DinnerMatch.Population];
-        float retryAt;
-        int liveRequests;
+        int liveRequests, retry, requests, heldBy;
         bool simulating;
-        bool fallbackReported;
+
+        internal ModelState State { get; private set; }
+        internal event Action StateChanged;
+
+#if UNITY_EDITOR || CANNIBALCAFE_TEST_PLAYER
+        // Explicit test transport. Never present in either game build.
+        public Func<string, int, string[]> TestTransport { get; set; }
+#endif
 
         public SpeedEatingAI(OpenRouterChat relay)
         {
@@ -36,15 +45,27 @@ namespace CannibalCafe.SpeedEating
 
         internal string Voice(int person) => TextingVoice.Cue(cast[person]);
 
+        internal void Retry()
+        {
+            if (State != ModelState.Unavailable) return;
+            retry++;
+            Change(ModelState.Retrying);
+        }
+
+        void Change(ModelState value)
+        {
+            if (State == value) return;
+            State = value;
+            StateChanged?.Invoke();
+        }
+
         public IEnumerator Generate(Action<DatingProfile> completed)
         {
             foreach (var character in cast)
             {
-                var payload = new { speaker = character.Role(drafting: true) };
-                string[] answers = null;
-                yield return Request("speed-profile", payload, 3, 45, lines => answers = lines);
+                var payload = new { speaker = character.Role() };
                 var profile = character.Profile;
-                profile.answers = LocalDialogue.Answers(character, answers);
+                yield return Request("speed-profile", payload, 3, 45, lines => profile.answers = lines);
                 completed(profile);
                 yield return null;
             }
@@ -57,88 +78,52 @@ namespace CannibalCafe.SpeedEating
         }
 
         internal IEnumerator Draft(int speaker, int partner, IReadOnlyList<AiChatMessage> history,
-            IReadOnlyList<AiConversation> memories, Action<string[]> done, float secondsLeft, double chance)
+            IReadOnlyList<AiConversation> memories, Action<string[]> done, float secondsLeft, double chance,
+            Func<bool> relevant = null)
         {
             var actor = cast[speaker];
-            var other = cast[partner].Profile;
+            var rows = Recent(history, 16, 280);
+            var dates = Recall(memories, speaker, -1, rows.LastOrDefault()?.text);
+            int seconds = Mathf.Clamp(Mathf.CeilToInt(secondsLeft), 0, DinnerMatch.ChatSeconds);
+            int count = ConversationRhythm.Count(actor, rows, seconds, chance);
+            // Rotate the other person's three answers and occupation among
+            // this person's dates. A rematch takes priority over these hints.
+            bool opening = rows.Length == 0 || rows.All(m => ConversationMemory.IsHello(m.text));
+            int focus = opening ? openingSequence[partner]++ % 4 : 0;
             var payload = new
             {
-                speaker = actor.Role(),
-                partner = cast[partner].PublicInfo(),
-                history = Recent(history, 16, 280),
-                memories = Recall(memories, speaker, -1, history?.LastOrDefault()?.text),
-                secondsLeft = Mathf.Clamp(Mathf.CeilToInt(secondsLeft), 0, DinnerMatch.ChatSeconds)
+                speaker = actor.Role(), partner = cast[partner].PublicInfo(),
+                history = rows, memories = dates, secondsLeft = seconds, bubbles = count, focus
             };
-            var rows = payload.history;
-            var dates = payload.memories;
-            int turn = rows.Count(m => m.senderIndex == speaker);
-            string last = rows.LastOrDefault()?.text ?? "";
-            bool greeting = rows.Length == 0 || (turn == 0 && rows.All(m => ConversationMemory.IsHello(m.text)));
-            bool checkIn = turn == 0 && ConversationMemory.IsCheckIn(last);
-            bool recall = ConversationMemory.AsksAboutUs(last);
-            string raw = ConversationMemory.SpecificAnswer(speaker, partner, last, rows, memories);
-            if (greeting || recall || checkIn)
+            liveRequests++;
+            try
             {
-                raw = ConversationMemory.ReturnTo(actor, other, dates, recall, rows);
-                if (raw == null && recall) raw = $"First time at my table, I think, {other.name}";
-                if (raw == null)
-                {
-                    int topic = openingSequence[partner]++ % 4;
-                    raw = LocalDialogue.Open(actor, other, cast[partner].Topic, topic);
-                }
+                int budget = Mathf.Clamp(Mathf.FloorToInt(secondsLeft - .5f), 1, 10);
+                yield return Request("speed-reply", payload, count, budget, done, relevant);
             }
-            if (checkIn)
-            {
-                string reply = LocalDialogue.Bold(actor) ? "Better now. " :
-                    (speaker % 2 == 0 ? "A little nervous. " : "Doing well. ");
-                raw = reply + raw;
-            }
-            else if (actor.Topic != null && ConversationMemory.Normal(last) == ConversationMemory.Normal(actor.Topic.Question)
-                     && !ConversationMemory.Repeated(actor.Topic.Answer, speaker, rows, dates))
-            {
-                raw = actor.Topic.Answer;
-            }
-            if (raw == null)
-            {
-                liveRequests++;
-                try
-                {
-                    int budget = Mathf.Clamp(Mathf.FloorToInt(secondsLeft - .8f), 1, 4);
-                    yield return Request("speed-reply", payload, 1, budget, lines => raw = lines[0]);
-                }
-                finally { liveRequests--; }
-                if (LocalDialogue.MissedQuestion(last, raw) || ConversationMemory.Repeated(raw, speaker, rows, dates))
-                    raw = LocalDialogue.Reply(actor, other, rows, dates);
-            }
-            int meetings = dates.Count(m => ConversationMemory.Pair(m, speaker, partner));
-            done(ConversationRhythm.Compose(actor, raw, rows, payload.secondsLeft, chance, turn, meetings));
+            finally { liveRequests--; }
         }
 
-        public IEnumerator Simulate(int a, int b, IReadOnlyList<AiConversation> memories, Action<AiConversation> done)
+        public IEnumerator Simulate(int a, int b, IReadOnlyList<AiConversation> memories, Action<AiConversation> done,
+            Func<bool> relevant = null)
         {
-            // The relay reserves one batch slot. Human conversations can start while a batch runs.
-            float deadline = Time.realtimeSinceStartup + 40f;
-            while ((simulating || liveRequests != 0) && Time.realtimeSinceStartup < deadline)
+            // Reserve the interactive slots for the players.
+            while (simulating || liveRequests != 0)
+            {
+                if (relevant?.Invoke() == false) yield break;
                 yield return null;
-
+            }
             var first = cast[a];
             var second = cast[b];
-            var dates = Recall(memories, a, b);
             string[] lines = null;
-            if (!simulating && liveRequests == 0)
+            simulating = true;
+            try
             {
-                simulating = true;
-                try
-                {
-                    var payload = new { speaker = first.Role(), partner = second.Role(), memories = dates };
-                    yield return Request("speed-date", payload, 4, 36, result => lines = result);
-                }
-                finally { simulating = false; }
+                var payload = new { speaker = first.Role(), partner = second.Role(), memories = Recall(memories, a, b) };
+                yield return Request("speed-date", payload, 4, 36, result => lines = result, relevant);
             }
-            if (lines == null || ConversationMemory.Repeated(lines[0], a, Array.Empty<AiChatMessage>(), dates))
-                lines = LocalDialogue.Date(first, second, dates);
-            else for (int i = 0; i < lines.Length; i++)
-                lines[i] = TextingVoice.Apply(i % 2 == 0 ? first : second, lines[i], i, i < 2);
+            finally { simulating = false; }
+            if (lines == null) yield break;
             var conversation = new AiConversation
             {
                 a = a, b = b, aName = first.Profile.FullName, bName = second.Profile.FullName,
@@ -149,41 +134,58 @@ namespace CannibalCafe.SpeedEating
             done(conversation);
         }
 
-        IEnumerator Request(string operation, object payload, int count, int timeout, Action<string[]> success)
+        // Failed jobs stay at their exact call site until either player retries.
+        // A late response from a different job cannot dismiss the pause.
+        IEnumerator Request(string operation, object payload, int count, int timeout, Action<string[]> success,
+            Func<bool> relevant = null)
         {
-            if (!relay || Time.realtimeSinceStartup < retryAt)
-                yield break;
-
-            AiResult<string[]> response = null;
-            bool live = operation == "speed-reply";
-            float deadline = Time.realtimeSinceStartup + timeout;
-            for (int i = 0; i < 3; i++)
+            int ticket = ++requests;
+            while (true)
             {
-                int remaining = live ? Mathf.CeilToInt(deadline - Time.realtimeSinceStartup) : timeout;
-                if (remaining <= 0) break;
-                yield return relay.RequestLines("/v1/" + operation, payload, count, remaining, result => response = result);
-                if (response?.Success == true && response.Value.All(line => line.Length <= 280))
+                while (State != ModelState.Ready &&
+                       (State != ModelState.Retrying || heldBy != ticket)) yield return null;
+                if (relevant?.Invoke() == false)
                 {
-                    success(response.Value);
-                    fallbackReported = false;
-                    retryAt = 0;
+                    if (State == ModelState.Retrying && heldBy == ticket) Change(ModelState.Ready);
                     yield break;
                 }
-                // A model can occasionally echo the supplied subject verbatim.
-                // Give a rejected profile one fresh attempt while still in the lobby.
-                if (i == 0 && operation == "speed-profile" && response?.ErrorCode == "invalid_model_response")
-                    continue;
-                if (response?.ErrorCode != "busy" || i == 2) break;
-                yield return new WaitForSecondsRealtime(live ? .24f : 1.5f);
-            }
+                int attempt = retry;
+                bool live = operation == "speed-reply";
+                float deadline = Time.realtimeSinceStartup + timeout;
+                AiResult<string[]> response = null;
+                for (int i = 0; i < 3; i++)
+                {
+                    if (State == ModelState.Unavailable || attempt != retry) break;
+                    int remaining = Mathf.CeilToInt(deadline - Time.realtimeSinceStartup);
+                    if (remaining <= 0) break;
+#if UNITY_EDITOR || CANNIBALCAFE_TEST_PLAYER
+                    if (TestTransport != null)
+                    {
+                        var sample = TestTransport(operation, count);
+                        if (sample != null) response = AiResult<string[]>.Succeeded(sample);
+                    }
+                    else
+#endif
+                    if (relay)
+                        yield return relay.RequestLines("/v1/" + operation, payload, count, remaining, result => response = result);
 
-            // Avoid six consecutive session timeouts for an offline or older relay.
-            if (response?.RelayUnavailable == true && response.ErrorCode != "busy")
-                retryAt = Time.realtimeSinceStartup + (live ? 6f : 30f);
-            if (!fallbackReported)
-            {
-                fallbackReported = true;
-                Debug.LogWarning($"Speed Eating uses local lines for {operation} ({response?.ErrorCode}).");
+                    if (relevant?.Invoke() == false) yield break;
+                    if (response?.Success == true && response.Value.Length == count &&
+                        response.Value.All(line => !string.IsNullOrWhiteSpace(line) && line.Length <= 280))
+                    {
+                        if (State == ModelState.Retrying && attempt == retry) Change(ModelState.Ready);
+                        success(response.Value);
+                        yield break;
+                    }
+                    bool rejected = response?.ErrorCode == "invalid_model_response";
+                    if (i == 2 || !(response?.ErrorCode == "busy" || rejected && i == 0)) break;
+                    yield return new WaitForSecondsRealtime(live ? .28f : .85f);
+                    if (relevant?.Invoke() == false) yield break;
+                }
+                if (attempt != retry || State == ModelState.Unavailable) continue;
+                Debug.LogWarning($"Speed Eating paused for {operation} ({response?.ErrorCode ?? "no response"}).");
+                heldBy = ticket;
+                Change(ModelState.Unavailable);
             }
         }
 

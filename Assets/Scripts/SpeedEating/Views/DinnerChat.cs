@@ -257,8 +257,9 @@ namespace CannibalCafe.SpeedEating
             if (message.Length == 0) return;
             StopTyping();
             reactions.Close();
-            input.SetTextWithoutNotify("");
-            view.Send?.Invoke(message);
+            // The service notice or a network pause can arrive between typing
+            // and Submit. Keep the draft if this client can't dispatch yet.
+            if (view.Send?.Invoke(message) == true) input.SetTextWithoutNotify("");
         }
 
         internal void Back()

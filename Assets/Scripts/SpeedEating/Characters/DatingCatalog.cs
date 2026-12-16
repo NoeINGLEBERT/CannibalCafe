@@ -61,9 +61,8 @@ namespace CannibalCafe.SpeedEating
 
                 // Everyone needs something another person can actually ask
                 // about. Rotate its position and keep the six voices distinct.
-                int story = c.StorySlot = Random.Range(0, 2);
-                string interest = c.Subjects[story] = Draw(interests);
-                c.Topic = ConversationTopic.Find(interest);
+                int story = Random.Range(0, 2);
+                c.Subjects[story] = Draw(interests);
                 p.prompts[story] = Draw(leads);
                 bool wildcard = (i + offset) % 2 == 0;
                 p.prompts[1 - story] = wildcard ? Draw(personal) : Draw(debates);

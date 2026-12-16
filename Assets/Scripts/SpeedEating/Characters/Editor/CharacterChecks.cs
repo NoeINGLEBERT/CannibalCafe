@@ -25,7 +25,15 @@ namespace CannibalCafe.SpeedEating
                         StringComparer.OrdinalIgnoreCase);
                 for (int seed = 0; seed < 64; seed++)
                 {
-                    var table = new SpeedEatingAI(null);
+                    int calls = 0;
+                    var table = new SpeedEatingAI(null)
+                    {
+                        TestTransport = (route, count) =>
+                        {
+                            calls++;
+                            return Enumerable.Range(0, count).Select(i => $"{route}-{calls}-{i}").ToArray();
+                        }
+                    };
                     var cast = new List<DatingProfile>();
                     Drain(table.Generate(cast.Add));
                     Check(cast.Select(p => p.index).SequenceEqual(Enumerable.Range(0, 6)), "cast");
@@ -38,8 +46,8 @@ namespace CannibalCafe.SpeedEating
                         Check(p.age >= job.min && (p.age > job.max) == p.occupation.StartsWith("Retired "), "job");
                         Check(wishes.Contains(p.prompts[2]) && p.prompts.Count(jokers.Contains) <= 1, "prompts");
                         Check(p.answers.Length == 3 && p.answers.All(a => !string.IsNullOrWhiteSpace(a)), "answers");
-                        Check(p.answers.All(a => a.Length <= 240 && !a.StartsWith("tbh ") && !a.StartsWith("ngl ")),
-                            "no automatic slang prefix");
+                        Check(p.answers.Select((a, i) => a == $"speed-profile-{p.index + 1}-{i}").All(value => value),
+                            "all card answers come from the relay");
                         string json = JsonUtility.ToJson(p);
                         Check(!json.Contains("primary") && !json.Contains("subjects") &&
                               JsonUtility.FromJson<DatingProfile>(json).FullName == p.FullName, "public profile");
@@ -50,25 +58,17 @@ namespace CannibalCafe.SpeedEating
                     string answer = null;
                     Drain(table.Reply(1, 0, Array.Empty<AiChatMessage>(), new[] { conversation }, line => answer = line));
                     Check(!string.IsNullOrWhiteSpace(answer) && SpeedEatingAI.TypingSeconds(answer, null) >= 1, "opener");
+                    Check(answer == "speed-reply-8-0" && conversation.messages[0].text == "speed-date-7-0",
+                        "generated opening and background exchange");
                     var turns = new List<AiChatMessage>();
-                    foreach (string question in new[] { "Hi", "What's your job?", "How old are you?", "Any music?" })
+                    foreach (var question in new[] { "Hi", "Tell me more?", "Do you remember me?", "What did I say?" })
                     {
                         turns.Add(new AiChatMessage { senderIndex = 0, text = question });
-                        Drain(table.Reply(1, 0, turns, null, line => answer = line));
-                        Check(!turns.Any(t => t.text == answer) && answer.Length <= 280, "new contextual answer");
+                        Drain(table.Reply(1, 0, turns, new[] { conversation }, line => answer = line));
+                        Check(answer == $"speed-reply-{calls}-0", "never replace model output with a local line");
                         turns.Add(new AiChatMessage { senderIndex = 1, text = answer });
                     }
-                    Check(turns[5].text.Contains(cast[1].age.ToString()), "remember age");
-                    Check(new[] { "Jungle", "Blondie", "Prince", "Nina Simone", "Chet Baker", "Sade" }
-                        .Any(name => turns[7].text.IndexOf(name, StringComparison.OrdinalIgnoreCase) >= 0),
-                        "give a concrete music recommendation");
-                    foreach (string prompt in new[] { "What do you like doing after work?", "Coffee after work?" })
-                    {
-                        var question = new AiChatMessage { senderIndex = 0, text = prompt };
-                        Drain(table.Reply(1, 0, new[] { question }, null, line => answer = line));
-                        Check(!answer.Contains("Long day today") && !answer.StartsWith(cast[1].occupation + "."),
-                              "after work is not a request for a job title");
-                    }
+                    Check(calls == 12, "one request per conversational turn");
                     Check(SpeedEatingAI.TypingSeconds(new string('t', 240), "") <= 8.61f, "typing bound");
                 }
             }
@@ -79,8 +79,12 @@ namespace CannibalCafe.SpeedEating
 
         static void Drain(IEnumerator routine)
         {
+            int steps = 0;
             while (routine.MoveNext())
+            {
+                Check(++steps < 128, "unexpected model wait");
                 if (routine.Current is IEnumerator nested) Drain(nested);
+            }
         }
 
         static void Check(bool success, string label)

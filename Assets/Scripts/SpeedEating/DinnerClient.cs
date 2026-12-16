@@ -13,6 +13,8 @@ namespace CannibalCafe.SpeedEating
         private readonly Action<int, bool> completed;
         private int dates, assigned = -1;
         public Stage Phase => state?.phase ?? Stage.Lobby;
+        public ModelState Model => state?.model ?? ModelState.Ready;
+        public int Version => state?.version ?? 0;
 
         public DinnerClient(DinnerView view, Action leave, Func<int, Intent, int, string, bool> send,
             Action<int, bool> completed = null)
@@ -28,10 +30,8 @@ namespace CannibalCafe.SpeedEating
                 if (state != null && !submitted)
                     send(state.version, Intent.Ready, state.ready[state.seat] ? 0 : 1, null);
             };
-            view.Send = text =>
-            {
-                if (Phase == Stage.Chat) send(state.version, Intent.Message, 0, text);
-            };
+            view.Send = text => Phase == Stage.Chat && Model == ModelState.Ready &&
+                send(state.version, Intent.Message, 0, text);
             view.Typing = writing =>
             {
                 if (Phase == Stage.Chat) send(state.version, Intent.Typing, writing ? 1 : 0, null);
@@ -79,6 +79,7 @@ namespace CannibalCafe.SpeedEating
             try { update = JsonUtility.FromJson<SeatUpdate>(json); }
             catch (ArgumentException) { return false; }
             if (update == null || update.seat != 1 || update.ready?.Length != 2 ||
+                (uint)update.model > (uint)ModelState.Retrying ||
                 update.completed < 0 || update.completed > DinnerMatch.Population) return false;
 
             bool ValidId(int id) => id >= 0 && id < DinnerMatch.Population;
@@ -154,6 +155,8 @@ namespace CannibalCafe.SpeedEating
                 case Stage.Chat:
                     view.Conversation(profile, Phase == Stage.Reveal);
                     if (Phase == Stage.Chat && state.sync) view.Restore(state.recent, state.vote);
+                    if (state.model != ModelState.Ready)
+                        view.Timer(Mathf.Max(0, state.remaining / 1000f), Phase == Stage.Reveal);
                     break;
                 case Stage.Order:
                     if (submitted) view.Waiting(true);
@@ -171,7 +174,7 @@ namespace CannibalCafe.SpeedEating
 
         public void Tick(int now)
         {
-            if (Phase == Stage.Reveal || Phase == Stage.Chat)
+            if (Model == ModelState.Ready && (Phase == Stage.Reveal || Phase == Stage.Chat))
                 view.Timer(Mathf.Max(0, unchecked(state.deadline - now) / 1000f), Phase == Stage.Reveal);
         }
 

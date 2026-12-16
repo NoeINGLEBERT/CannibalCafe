@@ -86,7 +86,7 @@ namespace CannibalCafe.SpeedEating
             forms.Hide();
             var person = Resources.Load<DatingCatalog>("DatingCatalog").CreateTable()[0];
             view.Conversation(person.Profile, false);
-            view.Send = s => view.Message(s, true);
+            view.Send = s => { view.Message(s, true); return true; };
             view.Message("Café? 😊 💜 🥐 🌹 🤔 👋🏾 👩‍🍳", false);
             yield return new WaitForSecondsRealtime(1);
             var row = transform.Find("SpeedEatingPanel/ChatPanel/Messages/Viewport/Content").GetChild(0);
@@ -405,10 +405,25 @@ namespace CannibalCafe.SpeedEating
             {
                 if (seat == seatHere) client.Indicate(version, writing);
             });
+            // Layout fixtures are isolated to the diagnostic build.
+            table.TestTransport = (route, count) => Enumerable.Range(1, count)
+                .Select(i => $"Layout sample {i} for a fictional test profile with a longer answer").ToArray();
             table.Start(1);
             table.UpdatePlayers(2);
             for (int i = 0; i < 80 && local.completed != 6; i++) yield return null;
             Require(local.completed == 6, "profiles");
+            bool retried = false, exited = false;
+            var outage = new DinnerConnection(transform, () => exited = true, () => retried = true);
+            outage.ShowModel(ModelState.Unavailable);
+            yield return new WaitForSecondsRealtime(.55f);
+            Capture("outage");
+            Click("Connection notice/Retry");
+            Require(retried && !exited, "service retry");
+            outage.ShowModel(ModelState.Retrying);
+            Require(!transform.Find("Connection notice/Retry").GetComponent<Button>().IsInteractable(), "no double retry");
+            Click("Connection notice/Leave");
+            Require(exited, "leave paused dinner");
+            outage.Hide();
             const string game = "SpeedEatingPanel/";
             const string ready = game + "LobbyPanel/ReadyButton";
             Click(ready);
@@ -464,6 +479,11 @@ namespace CannibalCafe.SpeedEating
                     editor.text = "Hello there!";
                     if (guest.profile == me)
                     {
+                        var dispatch = view.Send;
+                        view.Send = _ => false;
+                        Click(game + "ChatPanel/SendButton");
+                        Require(editor.text == "Hello there!", "blocked send preserves the draft");
+                        view.Send = dispatch;
                         GetComponent<CafeNavigation>().Focus(editor);
                         yield return new WaitForSecondsRealtime(.2f);
                         yield return Hit(Key.Enter);

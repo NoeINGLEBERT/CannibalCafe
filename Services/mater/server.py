@@ -1,6 +1,9 @@
 """Private loopback HTTP service used by the SSH tunnel and the jury connector."""
 import asyncio
+import hashlib
 import os
+import re
+from collections import OrderedDict
 import secrets
 import time
 from contextlib import asynccontextmanager
@@ -8,7 +11,7 @@ from contextlib import asynccontextmanager
 import aiohttp
 from aiohttp import web
 
-from game import Invalid, OPERATIONS, read_output, request_for
+from game import HOOKS, Invalid, OPERATIONS, is_greeting, read_output, request_for
 
 PORT = 17871
 DEADLINES = {"bio": 40, "reply": 9, "conversations": 65,
@@ -24,8 +27,36 @@ class GameServer:
         self.tokens = {}
         self.slots = asyncio.Semaphore(2)
         self.batch = asyncio.Semaphore(1)
+        self.recent = OrderedDict()
+        self.salt = secrets.token_bytes(16)
         self.model = os.environ.get("CANNIBALCAFE_MODEL", "qwen3.8:27b")
         self.speed_model = os.environ.get("CANNIBALCAFE_SPEED_MODEL") or self.model
+
+    def check_variety(self, operation, payload, output):
+        # Catch repeated profile hooks and identical introductions even in
+        # independent games. Never cache a player's text or a generated line.
+        if operation == "speed-profile":
+            lines = [text for prompt, text in zip(payload["speaker"]["profile"]["prompts"], output["lines"])
+                     if prompt in HOOKS]
+        elif operation == "speed-reply" and is_greeting(payload):
+            lines = output["lines"]
+        else:
+            return
+        keys = []
+        now = time.monotonic()
+        for line in lines:
+            words = re.sub(r"[^\w]+", "", line.casefold())
+            if len(words) < 14:
+                continue
+            key = hashlib.blake2b(words.encode(), key=self.salt, digest_size=16).digest()
+            if now - self.recent.get(key, -3601) < 3600:
+                raise Invalid("repeated opening")
+            keys.append(key)
+        for key in keys:
+            self.recent[key] = now
+            self.recent.move_to_end(key)
+        while len(self.recent) > 2048:
+            self.recent.popitem(last=False)
 
     async def connections(self, app):
         async with aiohttp.ClientSession() as self.http:
@@ -66,12 +97,22 @@ class GameServer:
         except (ValueError, KeyError, TypeError, RecursionError):
             return error("invalid_payload", 400)
         try:
-            async with self.capacity(operation):
-                async with self.http.post("http://127.0.0.1:11434/api/chat", json=ollama_request,
-                                          timeout=aiohttp.ClientTimeout(total=DEADLINES[operation])) as resp:
-                    if resp.status != 200:
-                        return error("model_unavailable", 503)
-                    result = read_output(operation, payload, await resp.json())
+            async with self.capacity(operation), asyncio.timeout(DEADLINES[operation]):
+                # A bad completion gets one independent sample under the same
+                # deadline and slot. The relay never writes dialogue itself.
+                for attempt in range(2):
+                    async with self.http.post("http://127.0.0.1:11434/api/chat", json=ollama_request,
+                                              timeout=aiohttp.ClientTimeout(total=DEADLINES[operation])) as resp:
+                        if resp.status != 200:
+                            return error("model_unavailable", 503)
+                        try:
+                            result = read_output(operation, payload, await resp.json())
+                            self.check_variety(operation, payload, result)
+                            break
+                        except (Invalid, ValueError, KeyError, TypeError, AttributeError):
+                            if attempt or not operation.startswith("speed-"):
+                                raise
+                            ollama_request = request_for(operation, payload, model)
         except web.HTTPTooManyRequests:
             return error("busy", 429)
         except asyncio.TimeoutError:

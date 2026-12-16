@@ -41,7 +41,9 @@ class LocalModel:
         generated = "Un café de test."
         if "speaker" in data:
             count = self.payload["format"]["properties"]["lines"]["minItems"]
-            generated = json.dumps({"lines": ["how about coffee?", "sure", "black?", "yes please"][:count]})
+            answers = ["my runaway sourdough starter", "midnight jazz", "a long picnic"] if count == 3 else [
+                "how about coffee?", "sure", "black?", "yes please"]
+            generated = json.dumps({"lines": answers[:count]})
         if "pairs" in data:
             conversations = []
             for pair in data["pairs"]:
@@ -142,14 +144,46 @@ class DirectTests(unittest.IsolatedAsyncioTestCase):
         draft["profile"]["answers"] = [None] * 3
         reply = {"speaker": speaker, "partner": partner["profile"], "memories": [], "history": [], "secondsLeft": 120}
         date = {"speaker": speaker, "partner": partner, "memories": []}
+        two = {**reply, "history": [{"senderIndex": 4, "text": "anything to drink?"}], "bubbles": 2, "focus": 3}
         for path, data, count in (("speed-profile", {"speaker": draft}, 3), ("speed-reply", reply, 1),
+                                  ("speed-reply", two, 2),
                                   ("speed-date", date, 4)):
             status, body, _ = await self.request("/v1/" + path, token=token, json=data)
             self.assertEqual(status, 200)
             self.assertEqual(len(body["lines"]), count)
         await self.assert_error(self.request("/v1/speed-reply", token=token, json={**reply, "partner": partner}),
                                 400, "invalid_payload")
+        self.assertEqual(self.model.calls, 4)
+
+    async def test_opening_repetition_resamples_even_with_new_punctuation(self):
+        token = await self.session()
+        data = {"speaker": participant(2), "partner": participant(4)["profile"], "memories": [],
+                "history": [], "secondsLeft": 60}
+
+        def generated(line):
+            return {"done": True, "message": {"content": json.dumps({"lines": [line]})}}
+
+        answers = [generated("How long have you played?"), generated("how LONG have you played!!"),
+                   generated("Can you teach me some jazz?")]
+        with patch.object(self.model, "json", AsyncMock(side_effect=answers)):
+            first = await self.request("/v1/speed-reply", token=token, json=data)
+            again = await self.request("/v1/speed-reply", token=token, json=data)
+        self.assertEqual(first[1]["lines"], ["how long have you played?"])
+        self.assertEqual(again[1]["lines"], ["can you teach me some jazz?"])
         self.assertEqual(self.model.calls, 3)
+
+    async def test_model_errors_resample_or_fail_without_local_dialogue(self):
+        token = await self.session()
+        data = {"speaker": participant(2), "partner": participant(4)["profile"], "memories": [],
+                "history": [], "secondsLeft": 60}
+        bad = {"done": True, "message": {"content": json.dumps({"lines": ["I'm a bot"]})}}
+        fresh = {"done": True, "message": {"content": json.dumps({"lines": ["Do you bake at midnight?"]})}}
+        with patch.object(self.model, "json", AsyncMock(side_effect=[bad, fresh, bad, bad])):
+            status, body, _ = await self.request("/v1/speed-reply", token=token, json=data)
+            self.assertEqual((status, body), (200, {"lines": ["do you bake at midnight?"]}))
+            await self.assert_error(self.request("/v1/speed-reply", token=token, json=data),
+                                    502, "invalid_model_response")
+        self.assertEqual(self.model.calls, 4)
 
     async def test_bounded_bodies_and_deep_validation(self):
         token = await self.session()
@@ -266,6 +300,14 @@ class DirectTests(unittest.IsolatedAsyncioTestCase):
 
 
 class QuotaTests(unittest.TestCase):
+    def test_rehearsals_do_not_exhaust_the_public_budget(self):
+        self.assertGreaterEqual(direct.MAX_SESSIONS_PER_IP, 100)
+        self.assertGreaterEqual(direct.MAX_SESSIONS_PER_DAY, direct.MAX_SESSIONS_PER_IP * 24)
+        self.assertGreaterEqual(direct.MAX_CALLS_PER_SESSION, 3000)
+        self.assertGreaterEqual(direct.MAX_CALLS_PER_IP_PER_DAY, 25000)
+        self.assertGreaterEqual(direct.MAX_CALLS_PER_DAY, 2 * direct.MAX_CALLS_PER_IP_PER_DAY)
+
+    @patch.multiple(direct, MAX_SESSIONS_PER_DAY=500, MAX_CALLS_PER_SESSION=100, MAX_CALLS_PER_DAY=500)
     def test_exact_daily_limits_and_rollover(self):
         day = 37 * direct.DAY_SECONDS
         with tempfile.TemporaryDirectory() as folder, closing(direct.Quotas(Path(folder) / "limits.db")) as quotas:
@@ -294,6 +336,7 @@ class QuotaTests(unittest.TestCase):
             quotas.issue("ip-1", new_token, tomorrow)
             quotas.reserve_call(new_token, "ip-1", tomorrow)
 
+    @patch.multiple(direct, MAX_CALLS_PER_SESSION=100, MAX_CALLS_PER_IP_PER_DAY=250, MAX_CALLS_PER_DAY=500)
     def test_exact_ip_limit_across_multiple_sessions(self):
         day = 37 * direct.DAY_SECONDS
         with tempfile.TemporaryDirectory() as folder, closing(direct.Quotas(Path(folder) / "limits.db")) as quotas:

@@ -7,7 +7,7 @@ import statistics
 from verify import GameApi, VerificationError, success
 
 
-def check(base):
+def check(base, variety=False):
     api = GameApi(base)
     api.session()
     speaker = {
@@ -37,6 +37,35 @@ def check(base):
         print(route, round(response[2]), "ms", " | ".join(lines), flush=True)
         return lines, response[2]
 
+    if variety:
+        # Keep identical inputs across requests to catch prompts which dictate
+        # one stock answer even when the generation seed changes.
+        speaker["profile"]["prompts"][0] = "Ask me about"
+        cards = [generate("speed-profile", {"speaker": speaker}, 3)[0] for _ in range(4)]
+        speaker["profile"]["answers"] = cards[0]
+        same = {"speaker": speaker, "partner": partner["profile"], "focus": 0, "memories": [],
+                "history": [], "secondsLeft": 60}
+        intros = [generate("speed-reply", same, 1)[0][0] for _ in range(4)]
+        two = {**same, "bubbles": 2, "history": [{"senderIndex": 1, "text": "Tell me about your jazz story"}]}
+        doubles = [generate("speed-reply", two, 2)[0] for _ in range(4)]
+        dates = [{"a": 0, "b": 1, "aName": "Rae Watts", "bName": "Ari Blake",
+                  "messages": [{"senderIndex": 0, "text": intros[0]},
+                               {"senderIndex": 1, "text": "My cat is called Hazel. Do you have a pet?"},
+                               {"senderIndex": 0, "text": "I only have a very sleepy terrier"},
+                               {"senderIndex": 1, "text": "bye"}]}]
+        returns = [generate("speed-reply", {**same, "memories": dates}, 1)[0][0] for _ in range(4)]
+        for label, rows in (("card", [c[0] for c in cards]), ("hello", intros),
+                            ("two", [" ".join(pair) for pair in doubles]), ("return", returns)):
+            different = len({re.sub(r"\W+", "", t.casefold()) for t in rows})
+            print(label, different, "/", len(rows), "distinct")
+            if different < 3:
+                raise VerificationError(f"Pas assez de variation pour {label}")
+        hits = sum(bool(re.search(r"\b(?:hazel|cat|kitten|kitty|feline)\b", s, re.I)) for s in returns)
+        print("Shared detail", hits, "/", len(returns))
+        if hits < 3 or any(s in intros for s in returns):
+            raise VerificationError("Souvenir de la mauvaise personne ou présentation répétée.")
+        return
+
     speaker["profile"]["answers"], _ = generate("speed-profile", {"speaker": speaker}, 3)
     history, timings = [], []
     memory = {"a": 0, "b": 4, "aName": "Rae Watts", "bName": "Sam Fox",
@@ -53,18 +82,17 @@ def check(base):
         timings.append(ms)
         if i == 4:
             answer = result[0].lower()
-            quoted = "sam said “i left my blue scarf at the jazz club.”" in answer
-            if "scarf" not in answer or (not quoted and re.search(r"\b(?:you|yours?|my|mine|ours?)\b", answer)):
+            if "scarf" not in answer or re.search(r"\b(?:you|yours?|my|mine|ours?)\b", answer):
                 raise VerificationError("L'écharpe doit rester attribuée à Sam.")
     generate("speed-date", {"speaker": speaker, "partner": partner, "memories": []}, 4)
     print("SMS median", round(statistics.median(timings)), "ms, max", round(max(timings)), "ms")
 
 
-async def staging():
+async def staging(variety):
     from aiohttp.test_utils import TestServer
     from server import application
     async with TestServer(application(), host="127.0.0.1") as server:
-        await asyncio.to_thread(check, str(server.make_url("/")))
+        await asyncio.to_thread(check, str(server.make_url("/")), variety)
 
 
 if __name__ == "__main__":
@@ -72,8 +100,9 @@ if __name__ == "__main__":
     target = parser.add_mutually_exclusive_group()
     target.add_argument("--staging", action="store_true")
     target.add_argument("--base-url", default="http://127.0.0.1:17871")
+    parser.add_argument("--variety", action="store_true")
     args = parser.parse_args()
     if args.staging:
-        asyncio.run(staging())
+        asyncio.run(staging(args.variety))
     else:
-        check(args.base_url)
+        check(args.base_url, args.variety)

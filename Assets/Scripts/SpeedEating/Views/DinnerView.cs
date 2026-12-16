@@ -10,7 +10,7 @@ namespace CannibalCafe.SpeedEating
     {
         public Action Leave, Ready, Continue;
         public Action<int> Vote, Order;
-        public Action<string> Send;
+        public Func<string, bool> Send;
         internal Action<bool> Typing;
 
         Transform root, lobby, chat, orders, check, victory;

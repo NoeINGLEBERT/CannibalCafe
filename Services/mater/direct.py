@@ -28,11 +28,13 @@ CLIENT_IP_HEADER = "X-CannibalCafe-Client-IP"
 MAX_BODY = 64 * 1024
 SESSION_SECONDS = 3600
 DAY_SECONDS = 24 * SESSION_SECONDS
-MAX_SESSIONS_PER_IP = 12
-MAX_SESSIONS_PER_DAY = 500
-MAX_CALLS_PER_SESSION = 100
-MAX_CALLS_PER_IP_PER_DAY = 250
-MAX_CALLS_PER_DAY = 500
+# Each table uses a single host connection for all six people. Keep capacity
+# protection in GameServer even when testing many tables behind the same NAT.
+MAX_SESSIONS_PER_IP = 120
+MAX_SESSIONS_PER_DAY = 5000
+MAX_CALLS_PER_SESSION = 3600
+MAX_CALLS_PER_IP_PER_DAY = 25_000
+MAX_CALLS_PER_DAY = 50_000
 TOKEN_PATTERN = re.compile(r"[a-f0-9]{64}")
 OPERATIONS_BY_PATH = {f"/v1/{operation}": operation for operation in OPERATIONS}
 SESSION_PATH = "/v1/session"

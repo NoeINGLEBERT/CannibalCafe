@@ -19,7 +19,8 @@ namespace CannibalCafe.SpeedEating
     internal sealed class SeatUpdate
     {
         public Stage phase;
-        public int version, deadline, completed, seat;
+        public ModelState model;
+        public int version, deadline, remaining, completed, seat;
         public bool[] ready;
         public bool cooldown;
         public int[] choices;
@@ -32,7 +33,7 @@ namespace CannibalCafe.SpeedEating
         public ChatNote[] recent;
     }
 
-    internal enum Intent { Ready, Vote, Message, Order, Continue, Typing }
+    internal enum Intent { Ready, Vote, Message, Order, Continue, Typing, RetryModel }
 
     internal sealed class DinnerHost
     {
@@ -46,10 +47,11 @@ namespace CannibalCafe.SpeedEating
         private readonly bool[] typing = new bool[2], writing = new bool[2];
         private readonly int[] lastSignal = new int[2];
         private readonly List<ChatNote>[] recent = { new(), new() };
+        private readonly Queue<(int seat, string text)> pending = new();
         private readonly Func<int> server;
         private readonly Action<int, int, bool> indicate;
         private int pausedAt, elapsedPause;
-        private bool paused;
+        private bool paused, networkPaused;
         private readonly Func<int> time;
         private readonly Action lockRoom;
         private readonly Action<int, SeatUpdate> publish;
@@ -60,6 +62,8 @@ namespace CannibalCafe.SpeedEating
 #if CANNIBALCAFE_TEST_PLAYER
         internal int GuestProfile => match.Humans[1];
         internal bool Rehearse { get; set; }
+        internal bool WithModel => live[0] != null;
+        internal Func<string, int, string[]> TestTransport { set => ai.TestTransport = value; }
 #endif
 
         public DinnerHost(MonoBehaviour runner, OpenRouterChat relay, Func<int> time, Action lockRoom,
@@ -74,14 +78,33 @@ namespace CannibalCafe.SpeedEating
             this.indicate = indicate;
             ai = new SpeedEatingAI(relay);
             match = new DinnerMatch(random);
+            ai.StateChanged += () =>
+            {
+                UpdateClock();
+                if (!networkPaused) Resync();
+            };
         }
 
         public void Pause(bool value)
         {
+            networkPaused = value;
+            UpdateClock();
+        }
+
+        // A rejoin must not clear an outstanding service pause, or vice versa.
+        private void UpdateClock()
+        {
+            bool value = networkPaused || ai.State != ModelState.Ready;
             if (value == paused) return;
             if (value) pausedAt = server();
             else elapsedPause = unchecked(elapsedPause + server() - pausedAt);
             paused = value;
+            if (!paused)
+                while (pending.Count != 0)
+                {
+                    var message = pending.Dequeue();
+                    if (Phase == Stage.Chat) Speak(message.seat, message.text);
+                }
         }
 
         // Resume uses the same roles, outstanding orders, messages and clock. Do not start
@@ -110,7 +133,18 @@ namespace CannibalCafe.SpeedEating
 
         public void Handle(int seat, int version, Intent intent, int value, string text)
         {
-            if (paused || version != match.Version || seat < 0 || seat >= seats) return;
+            if (networkPaused || version != match.Version || seat < 0 || seat >= seats) return;
+            if (intent == Intent.RetryModel) { ai.Retry(); return; }
+            if (paused)
+            {
+                // A reliable guest message may already be in flight when the
+                // pause reaches their screen. Deliver it once the clock resumes.
+                if (Phase == Stage.Chat && intent == Intent.Message && pending.Count < 24 &&
+                    !string.IsNullOrWhiteSpace(text) && text.Length <= 280)
+                    pending.Enqueue((seat, text.Trim()));
+                else if (Phase == Stage.Chat && intent == Intent.Vote) match.Vote(seat, value);
+                return;
+            }
             int now = time();
             if (match.Tick(now)) { Refresh(); return; }
             switch (intent)
@@ -144,7 +178,7 @@ namespace CannibalCafe.SpeedEating
 
         public void Tick()
         {
-            if (match.Tick(time())) Refresh();
+            if (!paused && match.Tick(time())) Refresh();
         }
 
         private void Refresh()
@@ -165,8 +199,12 @@ namespace CannibalCafe.SpeedEating
             // Run background exchanges during the profile reveal, leaving both model
             // slots available for the two phones as soon as the chat opens.
             if (Phase == Stage.Reveal)
+            {
+                int version = match.Version;
                 foreach (var pair in match.Cycle.Background)
-                    runner.StartCoroutine(ai.Simulate(pair.a, pair.b, memory.ToArray(), Remember));
+                    runner.StartCoroutine(ai.Simulate(pair.a, pair.b, memory.ToArray(), Remember,
+                        () => match.Version == version));
+            }
             if (Phase != Stage.Chat) return;
             for (int i = 0; i < seats; i++)
             {
@@ -191,7 +229,9 @@ namespace CannibalCafe.SpeedEating
             {
                 var update = new SeatUpdate
                 {
-                    version = match.Version, phase = Phase, seat = i, deadline = unchecked(match.Deadline + elapsedPause),
+                    version = match.Version, phase = Phase, seat = i, model = ai.State,
+                    deadline = unchecked(match.Deadline + elapsedPause),
+                    remaining = Math.Max(0, unchecked(match.Deadline - time())),
                     sync = sync, roster = sync && Phase != Stage.Lobby ? profiles : null,
                     waiting = match.HasOrdered(i) || (Phase == Stage.Check && match.Ready[i]),
                     vote = match.CurrentVote(i),
@@ -277,10 +317,12 @@ namespace CannibalCafe.SpeedEating
                     if (Rehearse) chance = 0;
 #endif
                     yield return ai.Draft(chat.b, chat.a, history, memory.ToArray(), lines => answers = lines,
-                        unchecked(match.Deadline - time()) / 1000f, chance);
+                        unchecked(match.Deadline - time()) / 1000f, chance,
+                        () => Active() && count == chat.messages.Count);
                     while (paused && Active()) yield return null;
-                    if (!Active() || answers == null) yield break;
+                    if (!Active()) yield break;
                     if (chat.messages.Count != count) continue;
+                    if (answers == null) yield break;
 
                     for (int part = 0; part < answers.Length; ++part)
                     {
