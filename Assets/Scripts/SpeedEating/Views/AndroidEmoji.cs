@@ -112,7 +112,8 @@ namespace CannibalCafe.SpeedEating
             if (pixels == null || pixels.Length != tile.Length) return false;
             if (!sheet)
             {
-                texture = new Texture2D(Size * Columns, Size * Columns, TextureFormat.RGBA32, false);
+                texture = new Texture2D(Size * Columns, Size * Columns, TextureFormat.RGBA32, false)
+                    { wrapMode = TextureWrapMode.Clamp };
                 sheet = Object.Instantiate(bundled);
                 sheet.name = "Android Emoji";
                 sheet.spriteSheet = texture;
@@ -128,8 +129,10 @@ namespace CannibalCafe.SpeedEating
             int index = sheet.spriteGlyphTable.Count;
             int x = index % Columns * Size, y = index / Columns * Size;
             texture.SetPixels32(x, y, Size, Size, tile);
+            // CafeEmoji leaves two transparent pixels around the artwork. Keep
+            // bilinear samples inside this tile even on a fractional text baseline.
             var glyph = new TMP_SpriteGlyph((uint)index, new GlyphMetrics(Size, Size, 0, Size * .9f, Size),
-                new GlyphRect(x, y, Size, Size), 1, 0);
+                new GlyphRect(x + 1, y + 1, Size - 2, Size - 2), 1, 0);
             sheet.spriteGlyphTable.Add(glyph);
             sheet.spriteCharacterTable.Add(new TMP_SpriteCharacter((uint)code, sheet, glyph) { name = symbol });
             dirty = true;

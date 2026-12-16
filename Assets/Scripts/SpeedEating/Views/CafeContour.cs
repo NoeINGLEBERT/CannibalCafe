@@ -85,18 +85,24 @@ namespace CannibalCafe.SpeedEating
             // Allow coverage outside the mathematical edge. This does not affect
             // ScrollRect layout, keyboard focus or the original raycast bounds.
             size += Vector2.one * (focus > 0 ? 14 : 3);
+            Draw(mesh, rect.center, size, shape, graphic.color);
+        }
+
+        internal static void Draw(VertexHelper mesh, Vector2 center, Vector2 size, Vector4 shape, Color32 color)
+        {
+            int start = mesh.currentVertCount;
             var vertex = UIVertex.simpleVert;
-            vertex.color = graphic.color;
+            vertex.color = color;
             vertex.uv1 = shape;
             for (int i = 0; i < 4; ++i)
             {
                 var point = new Vector2(i < 2 ? -size.x : size.x, i == 0 || i == 3 ? -size.y : size.y);
-                vertex.position = rect.center + point;
+                vertex.position = center + point;
                 vertex.uv0 = point;
                 mesh.AddVert(vertex);
             }
-            mesh.AddTriangle(0, 1, 2);
-            mesh.AddTriangle(2, 3, 0);
+            mesh.AddTriangle(start, start + 1, start + 2);
+            mesh.AddTriangle(start + 2, start + 3, start);
         }
     }
 }
