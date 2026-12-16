@@ -16,7 +16,9 @@ Les joueurs reçoivent les fiches publiques. L’hôte garde en mémoire les deu
 | `/v1/speed-reply` | Ouvre un échange ou répond au joueur avec le temps restant et les souvenirs du personnage. |
 | `/v1/speed-date` | Simule quatre messages alternés entre deux personnages en arrière-plan. |
 
-La fiche et les messages utilisent les mêmes habitudes d’écriture. Le relais demande des exemples concrets et évite les formules déjà employées dans les derniers messages. Un contrôle écarte les réponses dupliquées et les fiches qui recopient le sujet brut. Le jeu réessaie une fois si le serveur refuse une fiche générée. Les rencontres entre personnages simulés se préparent pendant la lecture du profil.
+La fiche et les messages utilisent les mêmes habitudes d’écriture. Le relais indique au modèle comment compléter les douze amorces de la troisième réponse. Par exemple, après *I’ll fall for you if*, le joueur doit pouvoir lire une phrase complète. Le relais filtre certaines fautes de construction, les réponses dupliquées et les fiches qui recopient le sujet brut. Le jeu réessaie une fois si le serveur refuse une fiche générée.
+
+Quand le joueur demande un conseil musical, le modèle reçoit une consigne pour citer un artiste ou un morceau. Les rencontres entre personnages simulés se préparent pendant la lecture du profil. Chaque interlocuteur conserve son propre style, y compris si un seul des deux écrit en minuscules.
 
 Le relais conserve les quotas existants. Si le service est absent, saturé, hors quota ou renvoie des données invalides, des répliques locales adaptées au personnage permettent de terminer la partie. Elles offrent un dialogue plus limité. En cas d’indisponibilité, une requête de chat déclenche une temporisation de 6 secondes, les autres opérations de 30 secondes.
 

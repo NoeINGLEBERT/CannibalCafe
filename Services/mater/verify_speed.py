@@ -26,6 +26,10 @@ def check(base):
 
     def generate(route, body, count):
         response = api.request("/v1/" + route, body, timeout=48)
+        # Match the game's single retry for an invalid generated profile.
+        if route == "speed-profile" and response[:2] == (502, {"error": "invalid_model_response"}):
+            print("Profile rejected, requesting one replacement", flush=True)
+            response = api.request("/v1/" + route, body, timeout=48)
         lines = success(response, route).get("lines")
         if not isinstance(lines, list) or len(lines) != count or not all(isinstance(s, str) and s.strip() for s in lines):
             raise VerificationError(f"Réponse invalide pour {route}")

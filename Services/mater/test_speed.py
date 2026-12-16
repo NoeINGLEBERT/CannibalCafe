@@ -44,6 +44,53 @@ class SpeedEatingTests(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(Invalid):
                 read_output("speed-profile", data, result(bad))
 
+    def test_conditional_completion_is_a_clause_in_the_same_voice(self):
+        self.speaker["profile"]["prompts"][2] = "I'll fall for you if"
+        self.speaker["profile"]["answers"] = [None] * 3
+        data = {"speaker": self.speaker}
+        request = request_for("speed-profile", data, "local")
+        order = json.loads(request["messages"][1]["content"])["answer_order"]
+        self.assertIn("clause", order[2]["form"])
+        lines = ["the first batch of sourdough", "Chopin at midnight", "You smelling like fresh basil"]
+        with self.assertRaises(Invalid):
+            read_output("speed-profile", data, result(lines))
+        for line in ("You smell like fresh basil", "You bring fresh basil", "You sing when you cook",
+                     "You're picking herbs in my garden"):
+            lines[2] = line
+            self.assertEqual(read_output("speed-profile", data, result(lines))["lines"][2], line.lower())
+
+    def test_date_preference_uses_the_person_not_the_menu_description(self):
+        self.speaker["subjects"][2] = "A richly marbled cut (Someone who tells dry jokes)"
+        self.speaker["profile"]["answers"] = [None] * 3
+        data = {"speaker": self.speaker}
+        before = copy.deepcopy(data)
+        raw = request_for("speed-profile", data, "local")["messages"][1]["content"]
+        self.assertNotIn("marbled", raw)
+        self.assertEqual(json.loads(raw)["answer_order"][2]["about"], "Someone who tells dry jokes")
+        self.assertEqual(before, data)
+        lines = ["baking bread at dawn", "Chopin at midnight", "someone who tells dry jokes"]
+        with self.assertRaises(Invalid):
+            read_output("speed-profile", data, result(lines))
+
+    def test_music_request_calls_for_a_specific_recommendation(self):
+        self.reply["history"] = [{"senderIndex": 3, "text": "Any music you'd recommend? 💜"}]
+        request = request_for("speed-reply", self.reply, "local")
+        self.assertIn("artist or track", request["messages"][0]["content"])
+        for fragment in ("Try", "Listen to...", "I would recommend:"):
+            with self.assertRaises(Invalid):
+                read_output("speed-reply", self.reply, result([fragment]))
+        self.assertEqual(read_output("speed-reply", self.reply, result(["Prince."]))["lines"], ["prince."])
+        self.reply["history"][0]["text"] = "I'm an artist. How are you?"
+        request = request_for("speed-reply", self.reply, "local")
+        self.assertNotIn("artist or track", request["messages"][0]["content"])
+
+    def test_simulated_dates_preserve_each_writers_case(self):
+        self.partner["primary"] = "Overly formal"
+        date = {"speaker": self.speaker, "partner": self.partner, "memories": []}
+        lines = ["Hey there", "Good evening.", "Up for Jazz?", "With pleasure."]
+        self.assertEqual(read_output("speed-date", date, result(lines))["lines"],
+                         ["hey there", "Good evening.", "up for jazz?", "With pleasure."])
+
     def test_only_one_wild_card_and_never_third(self):
         self.speaker["subjects"][0] = ""
         request_for("speed-reply", self.reply, "local")

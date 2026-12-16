@@ -240,6 +240,36 @@ VOICES = {
 }
 
 
+DATE_ENDINGS = {
+    "Together, we could": "bare action verb for a shared plan",
+    "I'll know we're a good match if": "full clause about something you do, in the present tense",
+    "We'd probably get along if": "full clause with a subject and a verb",
+    "Dinner at mine means": "noun or gerund describing a personal dinner ritual",
+    "My ideal date involves": "noun or gerund describing an activity",
+    "The best nights are when": "full clause with a subject and a verb",
+    "Instead of drinks, let's": "bare action verb for a plan",
+    "An essential to a successful first date is": "one specific thing or action",
+    "I want someone who": "third-person singular verb describing what the person does",
+    "I'm looking for": "noun phrase describing a person or connection",
+    "I'm weirdly attracted to": "noun phrase describing a specific quirk",
+    "I'll fall for you if": "full clause about something you do, in the present tense",
+}
+
+
+def role_for_model(role):
+    # The catalog pairs a menu description with its human meaning. Giving a
+    # small model both can turn even an outdoorsy date into a recipe.
+    meaning = re.search(r"\(([^()]+)\)\s*$", role["subjects"][2])
+    if not meaning or not meaning[1].strip():
+        return role
+    return {**role, "subjects": [*role["subjects"][:2], meaning[1].strip()]}
+
+
+def music_request(question):
+    return (re.search(r"\b(?:music|songs?|bands?|tracks?|playlist|albums?)\b", question, re.I)
+            and re.search(r"\b(?:recommend\w*|suggest\w*|any|which|listen|favorite|favourite)\b", question, re.I))
+
+
 def dating_rules(op, data):
     speaker = data["speaker"]
     rules = (
@@ -255,12 +285,13 @@ def dating_rules(op, data):
     if op == "speed-profile":
         return rules + (
             "Write three DIFFERENT short first-person dating profile answers in prompts order. "
-            "Each answer should fit after its exact prompt without repeating the question. "
+            "Read each heading and completion as a single grammatical sentence. Respect the form in "
+            "answer_order and return only the missing words. Keep the speaker's texting habits. "
             "Use one concrete lived detail per answer, e.g. a ritual or a tiny flaw. Aim for 4 to 12 words. "
             "For line i use subjects[i] only, paraphrased. An empty subject is a wild card. "
             "For texting prompts demonstrate the style. For two truths and a lie give three items. "
-            "The third prompt describes a desired date. Turn its food metaphor into a flirt about the "
-            "human quality. Avoid literal menu descriptions. Make all three sound like the same texter."), 150
+            "The third prompt describes a desired date. Show the attractive quality through a small "
+            "action, not a description of a meal. Make all three sound like the same texter."), 150
 
     rules += (
         "Six dates meet privately for one minute at a time after a 30 second profile reveal. "
@@ -276,6 +307,9 @@ def dating_rules(op, data):
         return rules + (
             "Open this conversation with one line. Notice a specific detail on the partner's profile "
             "or a shared memory. Make it easy to answer. Use 3 to 10 words."), 60
+    if music_request(data["history"][-1]["text"]):
+        rules += ("Begin with the name of a real artist or track in plain text without quotation marks, "
+                  "then say why you like it. A mood or genre alone is too vague. ")
     return rules + (
         "Write ONE next message from speaker. Answer the latest message directly, including any question "
         "or correction. Consider consecutive texts together. Stay on the same topic unless invited to switch. "
@@ -348,15 +382,25 @@ def clean_texts(op, payload, lines):
         line = value.strip()
         if op == "speed-reply":
             line = ground_recall(payload, line)
+            if payload["history"] and music_request(payload["history"][-1]["text"]):
+                # The model can close its JSON string just before a quoted title.
+                # Let the game use a local suggestion instead of showing a fragment.
+                require(not re.fullmatch(r"(?:try|listen to|check out|i(?:'d| would)? recommend|how about)"
+                                         r"[\s:,.!?…-]*", line, re.I))
         if op == "speed-profile":
             # The UI already prints the prompt as a header.
             prompt = payload["speaker"]["profile"]["prompts"][i].strip()
             line = re.sub(r"^" + re.escape(prompt) + r"(?=\W|$)[\s:,.…–—-]*", "", line, flags=re.I)
+            # The client can retry a malformed profile. A conditional needs a
+            # finite verb. Exclude short verbs such as 'bring', 'sing' and 'swing'.
+            if prompt in DATE_ENDINGS and prompt.endswith(" if"):
+                require(not re.match(r"^(?:you|we|they|i)\s+[a-z]{4,}ing\b", line, re.I))
         used = {m.casefold() for row in earlier for m in FILLER.findall(row)}
         if used:
             line = FILLER.sub(lambda m: "" if m[0].casefold() in used else m[0], line)
             line = re.sub(r"\s+([,!?.])", r"\1", re.sub(" +", " ", line)).strip(" ,")
-        if op != "speed-date" and payload["speaker"]["primary"] == "Lowercase only":
+        role = payload["partner"] if op == "speed-date" and i % 2 else payload["speaker"]
+        if role["primary"] == "Lowercase only":
             line = line.lower()
         require(line and all(without_filler(line) != without_filler(row) for row in earlier))
         require(not re.match(r"^(?:speaker|assistant|partner|system)\s*:", line, re.I))
@@ -377,10 +421,17 @@ def request_for(op, data, model):
     payload = dict(data)
     if op in SPEED_LINES:
         rules, tokens = dating_rules(op, data)
+        payload["speaker"] = role_for_model(data["speaker"])
+        if op == "speed-date":
+            payload["partner"] = role_for_model(data["partner"])
         if op == "speed-profile":
             payload["answer_order"] = [
                 {"complete": prompt, "about": subject or "a personal quirk"}
-                for prompt, subject in zip(data["speaker"]["profile"]["prompts"], data["speaker"]["subjects"])]
+                for prompt, subject in zip(payload["speaker"]["profile"]["prompts"], payload["speaker"]["subjects"])]
+            for entry in payload["answer_order"]:
+                form = DATE_ENDINGS.get(entry["complete"].strip())
+                if form:
+                    entry["form"] = form
         if op == "speed-reply" and data["history"]:
             facts = relevant_dates(data)
             if facts:
@@ -466,11 +517,13 @@ def read_output(op, payload, answer):
         fields(result, ("lines",))
         lines = result["lines"]
         array(lines, SPEED_LINES[op], SPEED_LINES[op])
+        if op == "speed-profile":
+            subjects = {*payload["speaker"]["subjects"], *role_for_model(payload["speaker"])["subjects"]}
         for line in lines:
             string(line, {"speed-profile": 180, "speed-reply": 140, "speed-date": 82}[op], 1)
             require(not any(c in line for c in ("\n", "\r", "\x00")))
             if op == "speed-profile":
-                require(line.strip().casefold() not in {s.casefold() for s in payload["speaker"]["subjects"]})
+                require(line.strip().casefold() not in {s.casefold() for s in subjects})
         return clean_texts(op, payload, lines)
     if op != "conversations":
         if content.startswith("{"):
