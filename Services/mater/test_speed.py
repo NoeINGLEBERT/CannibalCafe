@@ -37,6 +37,9 @@ class SpeedEatingTests(unittest.TestCase):
         self.assertIn("subjects[i]", request["messages"][0]["content"])
         lines = ["fresh bread on sunday", "playing piano after dinner", "picnics in the woods"]
         self.assertEqual(read_output("speed-profile", data, result(lines)), {"lines": lines})
+        full = ["Ask me about fresh bread on sunday", "I go crazy for playing piano after dinner",
+                "My ideal date involves picnics in the woods"]
+        self.assertEqual(read_output("speed-profile", data, result(full)), {"lines": lines})
         for bad in (lines[:2], [*lines, "extra"], self.speaker["subjects"], ["", *lines[1:]]):
             with self.subTest(bad=bad), self.assertRaises(Invalid):
                 read_output("speed-profile", data, result(bad))
@@ -57,9 +60,14 @@ class SpeedEatingTests(unittest.TestCase):
         self.assertIn("latest message", request["messages"][0]["content"])
         sent = json.loads(request["messages"][1]["content"])
         self.assertEqual(sent["memories"], [self.memory])
+        self.assertEqual(sent["confirmed_exchanges"][0]["texts"][0]["from"], "Alex 4")
+        self.assertEqual(sent["reply_to"], "What did Alex 4 say?")
         self.assertNotIn("subjects", sent["partner"])
         self.assertEqual(sent["speaker"]["primary"], "Lowercase only")
         self.assertEqual(read_output("speed-reply", self.reply, result(["a tart 😊"])), {"lines": ["a tart 😊"]})
+        wrong = read_output("speed-reply", self.reply, result(["you mentioned the tart"]))
+        self.assertIn("alex said", wrong["lines"][0])
+        self.assertIn("split a tart", wrong["lines"][0])
 
     def test_rejects_leaked_roles_foreign_memories_and_unsupported_options(self):
         stranger = dict(self.memory, a=5)
@@ -81,6 +89,25 @@ class SpeedEatingTests(unittest.TestCase):
         for bad in (["x" * 100] * 4, ["a\nb"] * 4, lines[:3]):
             with self.assertRaises(Invalid):
                 read_output("speed-date", date, result(bad))
+
+    def test_voice_is_stable_without_automatic_signatures(self):
+        self.reply["history"] = [{"senderIndex": 2, "text": "ngl, fresh bread lol"},
+                                 {"senderIndex": 3, "text": "even with butter?"}]
+        answer = read_output("speed-reply", self.reply, result(["NGL, salted butter please lol"]))
+        self.assertEqual(answer, {"lines": ["salted butter please"]})
+        for line in ("ngl, fresh bread lol", "lol", "Assistant: sure"):
+            with self.assertRaises(Invalid):
+                read_output("speed-reply", self.reply, result([line]))
+
+    def test_style_and_short_timing(self):
+        self.reply["secondsLeft"] = 60
+        self.speaker["primary"] = "Overuse internet slang"
+        request = request_for("speed-reply", self.reply, "local")
+        self.assertIn("one minute", request["messages"][0]["content"])
+        self.assertIn("At most one slang", request["messages"][0]["content"])
+        self.assertFalse(request["think"])
+        self.assertLessEqual(request["options"]["num_predict"], 75)
+        self.assertEqual(request["keep_alive"], "25m")
 
 
 if __name__ == "__main__":

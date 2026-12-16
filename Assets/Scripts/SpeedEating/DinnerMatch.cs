@@ -17,6 +17,8 @@ namespace CannibalCafe.SpeedEating
     public sealed class DinnerMatch
     {
         public const int Population = 6;
+        public const int RevealSeconds = 30;
+        public const int ChatSeconds = 60;
         public const int Skip = -1;
         private const int Pending = -2;
         private readonly Random random;
@@ -81,7 +83,7 @@ namespace CannibalCafe.SpeedEating
             cycleIndex = 0;
             schedule = DinnerSchedule.Build(Humans.Concat(alive.Except(Humans)).ToArray(), preferences, random);
             Array.Clear(preferences, 0, preferences.Length);
-            Enter(Stage.Reveal, unchecked(now + 30000));
+            Enter(Stage.Reveal, unchecked(now + RevealSeconds * 1000));
         }
 
         public bool Tick(int now)
@@ -89,9 +91,9 @@ namespace CannibalCafe.SpeedEating
             if ((Phase != Stage.Chat && Phase != Stage.Reveal) || unchecked(now - Deadline) < 0)
                 return false;
             if (Phase == Stage.Reveal)
-                Enter(Stage.Chat, unchecked(now + 120000));
+                Enter(Stage.Chat, unchecked(now + ChatSeconds * 1000));
             else if (++cycleIndex < schedule.Length)
-                Enter(Stage.Reveal, unchecked(now + 30000));
+                Enter(Stage.Reveal, unchecked(now + RevealSeconds * 1000));
             else
                 Enter(Stage.Order);
             return true;
@@ -104,6 +106,9 @@ namespace CannibalCafe.SpeedEating
         }
 
         public int[] Choices(int seat) => alive.Where(i => i != Humans[seat]).ToArray();
+
+        internal int CurrentVote(int seat) => Phase == Stage.Chat ? preferences[seat, Cycle.Partners[seat]] : 0;
+        internal bool HasOrdered(int seat) => Phase == Stage.Order && orders[seat] != Pending;
 
         public bool Order(int seat, int target)
         {

@@ -16,6 +16,11 @@ namespace CannibalCafe.SpeedEating
         RectTransform panel;
         ScrollRect scroll;
         TMP_InputField input;
+        DinnerReactions reactions;
+        RectTransform typingRow;
+        float hideDotsAt, endTypingAt, nextSignal;
+        bool signaling;
+        int lastSecond;
         GameObject sent, received;
         Button like, dislike, open, close, send;
         Sprite heart, broken, liked, disliked;
@@ -62,13 +67,69 @@ namespace CannibalCafe.SpeedEating
             open.onClick.AddListener(Open);
 
             input = At<TMP_InputField>(panel, "MessageInput");
+            input.contentType = TMP_InputField.ContentType.Standard;
+            input.characterValidation = TMP_InputField.CharacterValidation.None;
+            input.keyboardType = TouchScreenKeyboardType.Default;
+            input.shouldHideSoftKeyboard = false;
+            input.shouldHideMobileInput = false;
+            input.inputType = TMP_InputField.InputType.AutoCorrect;
             input.richText = false;
+            input.textComponent.emojiFallbackSupport = true;
+            input.textComponent.richText = false;
             input.textComponent.parseCtrlCharacters = false;
             input.characterLimit = 280;
             input.lineType = TMP_InputField.LineType.SingleLine;
+            input.gameObject.AddComponent<CafeField>().Bind(input, false);
+            input.onValueChanged.AddListener(Changed);
+            input.onDeselect.AddListener(_ => StopTyping());
             input.onSubmit.AddListener(_ => Submit());
+            reactions = new DinnerReactions(input);
+            view.Emoji.Bind(input.textComponent);
             send = At<Button>(panel, "SendButton");
             send.onClick.AddListener(Submit);
+            typingRow = (RectTransform)Instantiate(received, panel).transform;
+            typingRow.name = "Typing";
+            typingRow.gameObject.SetActive(false);
+            var bubble = At<RectTransform>(typingRow, "Background");
+            bubble.Find("Text").gameObject.SetActive(false);
+            var dots = new GameObject("Dots", typeof(RectTransform), typeof(CafeTyping)).GetComponent<CafeTyping>();
+            dots.rectTransform.SetParent(bubble, false);
+            dots.raycastTarget = false;
+        }
+
+        void Changed(string value)
+        {
+            if (string.IsNullOrWhiteSpace(value)) { StopTyping(); return; }
+            if (!input.interactable || !isActiveAndEnabled || reading) return;
+            endTypingAt = Time.unscaledTime + 2.2f;
+            if (signaling && Time.unscaledTime < nextSignal) return;
+            signaling = true;
+            nextSignal = Time.unscaledTime + 1.15f;
+            view.Typing?.Invoke(true);
+        }
+
+        void StopTyping()
+        {
+            if (signaling) view.Typing?.Invoke(false);
+            signaling = false;
+        }
+
+        internal void Indicate(bool writing)
+        {
+            if (!typingRow) return;
+            if (writing) hideDotsAt = Time.unscaledTime + 3.8f;
+            if (typingRow.gameObject.activeSelf == writing) return;
+#if CANNIBALCAFE_TEST_PLAYER
+            if (writing) Debug.Log("DINNER PROBE typing");
+#endif
+            typingRow.gameObject.SetActive(writing);
+            typingRow.SetParent(writing ? scroll.content : panel, false);
+            if (writing)
+            {
+                CafeMotion.Rise(typingRow, 0, 0, .88f, .22f);
+                CafeMotion.Sound(Cue.Key, .43f);
+            }
+            follow = true;
         }
 
         internal void Display(DatingProfile character, bool reveal)
@@ -78,9 +139,12 @@ namespace CannibalCafe.SpeedEating
             bool next = reveal || partner == null || partner.index != character.index;
             partner = character;
             reading = reveal;
-            Timer(reveal ? 30 : 120, reveal);
+            Timer(reveal ? DinnerMatch.RevealSeconds : DinnerMatch.ChatSeconds, reveal);
             if (next)
             {
+                signaling = false;
+                Indicate(false);
+                reactions.Close();
                 Clear(scroll.content);
                 scroll.StopMovement();
                 dragging = follow = false;
@@ -100,6 +164,7 @@ namespace CannibalCafe.SpeedEating
         void Open()
         {
             if (closing || partner == null) return;
+            if (!reading) CafeMotion.Sound(Cue.Paper);
             input.DeactivateInputField();
             panel.offsetMin = Vector2.zero;
             cover.gameObject.SetActive(true);
@@ -113,6 +178,7 @@ namespace CannibalCafe.SpeedEating
         {
             if (reading || closing) return;
             closing = true;
+            CafeMotion.Sound(Cue.Page, .72f);
             StartCoroutine(Fade());
         }
 
@@ -132,12 +198,17 @@ namespace CannibalCafe.SpeedEating
             profile.Hide();
             cover.gameObject.SetActive(false);
             UpdateButtons();
+            CafeMotion.Rise(open.transform, 0, 22, .97f);
+            CafeMotion.Rise(input.transform, 0, -22, .98f);
+            CafeMotion.Pop(send.transform);
         }
 
         void Select(int value)
         {
             vote = vote == value ? 0 : value;
             UpdateButtons();
+            CafeMotion.Pop((value > 0 ? like : dislike).transform, .55f);
+            CafeMotion.Sound(vote == 0 ? Cue.Tap : vote == 1 ? Cue.Like : Cue.Pass);
             view.Vote?.Invoke(vote);
         }
 
@@ -148,19 +219,26 @@ namespace CannibalCafe.SpeedEating
             dislike.image.sprite = vote == -1 ? disliked : broken;
             like.interactable = writing && vote >= 0;
             dislike.interactable = writing && vote <= 0;
+            like.gameObject.SetActive(vote >= 0);
+            dislike.gameObject.SetActive(vote <= 0);
             input.interactable = send.interactable = open.interactable = writing;
+            reactions.Enable(writing);
         }
 
         internal void Timer(float secondsLeft, bool reveal)
         {
-            float remaining = Mathf.Clamp01(secondsLeft / (reveal ? 30f : 120f));
+            float remaining = Mathf.Clamp01(secondsLeft / (reveal ? DinnerMatch.RevealSeconds : DinnerMatch.ChatSeconds));
             revealTime.SetValueWithoutNotify(remaining);
             // The profile overlay is dark. Keep its slider legible even at the start of a chat.
             revealFill.color = Red;
             if (reveal) return;
             chatTime.SetValueWithoutNotify(remaining);
             Color tint = Color.Lerp(new Color32(144, 1, 34, 255), Ink, remaining);
-            float beat = secondsLeft < 30 ? Mathf.Pow(Mathf.Max(0, Mathf.Cos(secondsLeft * 8)), 4) : 0;
+            int whole = Mathf.CeilToInt(secondsLeft);
+            if (whole != lastSecond && whole > 0 && whole <= 3) CafeMotion.Sound(Cue.Time, .55f);
+            lastSecond = whole;
+            float beat = !CafeMotion.Reduced && secondsLeft < 12 ?
+                Mathf.Pow(Mathf.Max(0, Mathf.Cos(secondsLeft * 2 * Mathf.PI)), 4) : 0;
             chatFill.color = Color.Lerp(tint, Red, beat);
         }
 
@@ -172,18 +250,37 @@ namespace CannibalCafe.SpeedEating
             if (message.Length > 0 && char.IsHighSurrogate(message[message.Length - 1]))
                 message = message.Substring(0, message.Length - 1).TrimEnd();
             if (message.Length == 0) return;
+            StopTyping();
+            reactions.Close();
             input.SetTextWithoutNotify("");
             view.Send?.Invoke(message);
         }
 
-        internal void Message(string text, bool outgoing)
+        internal void Restore(ChatNote[] notes, int selected)
+        {
+            Indicate(false);
+            vote = selected;
+            UpdateButtons();
+            Clear(scroll.content);
+            if (notes != null)
+                foreach (var note in notes) Message(note.text, note.sent, true);
+        }
+
+        internal void Message(string text, bool outgoing, bool restoring = false)
         {
             if (!isActiveAndEnabled || partner == null || string.IsNullOrWhiteSpace(text)) return;
+#if CANNIBALCAFE_TEST_PLAYER
+            Debug.Log($"DINNER PROBE bubble sent={outgoing} sync={restoring} length={text.Length}");
+#endif
+            if (!outgoing) Indicate(false);
             var row = (RectTransform)Instantiate(outgoing ? sent : received, scroll.content).transform;
+            if (typingRow.gameObject.activeSelf) typingRow.SetAsLastSibling();
             var background = (RectTransform)row.Find("Background");
             var label = At<TMP_Text>(background, "Text");
             label.richText = false;
+            label.emojiFallbackSupport = true;
             label.parseCtrlCharacters = false;
+            text = view.Emoji.Prepare(label, text);
             label.text = text;
             label.alignment = TextAlignmentOptions.TopLeft;
 
@@ -199,6 +296,11 @@ namespace CannibalCafe.SpeedEating
             int extraLines = Mathf.Max(0, label.textInfo.lineCount - 1);
             row.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, 115 + 40 * extraLines);
             label.rectTransform.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, 50 + 40 * extraLines);
+            if (!restoring)
+            {
+                CafeMotion.Rise(background, 0, -25, .92f, .265f, outgoing ? 34 : -34, true);
+                CafeMotion.Sound(outgoing ? Cue.Sent : Cue.Received);
+            }
             follow = true;
         }
 
@@ -219,6 +321,10 @@ namespace CannibalCafe.SpeedEating
 
         void LateUpdate()
         {
+            if (!input) return;
+            reactions.Track();
+            if (signaling && Time.unscaledTime >= endTypingAt) StopTyping();
+            if (typingRow.gameObject.activeSelf && Time.unscaledTime >= hideDotsAt) Indicate(false);
             if (input.isFocused && TouchScreenKeyboard.visible)
             {
                 float height = KeyboardHeight();
@@ -275,6 +381,9 @@ namespace CannibalCafe.SpeedEating
         void OnDisable()
         {
             if (!panel) return;
+            signaling = false;
+            Indicate(false);
+            reactions?.Close();
             partner = null;
             input.DeactivateInputField();
             panel.offsetMin = Vector2.zero;

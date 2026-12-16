@@ -47,7 +47,7 @@ namespace CannibalCafe.SpeedEating
         }
 
         public IEnumerator Reply(int speaker, int partner, IReadOnlyList<AiChatMessage> history,
-            IReadOnlyList<AiConversation> memories, Action<string> done, float secondsLeft = 120f)
+            IReadOnlyList<AiConversation> memories, Action<string> done, float secondsLeft = DinnerMatch.ChatSeconds)
         {
             var actor = cast[speaker];
             var other = cast[partner].Profile;
@@ -57,13 +57,14 @@ namespace CannibalCafe.SpeedEating
                 partner = cast[partner].PublicInfo(),
                 history = Recent(history, 16, 280),
                 memories = Recall(memories, speaker, -1),
-                secondsLeft = Mathf.Clamp(Mathf.CeilToInt(secondsLeft), 0, 120)
+                secondsLeft = Mathf.Clamp(Mathf.CeilToInt(secondsLeft), 0, DinnerMatch.ChatSeconds)
             };
             string[] reply = null;
             liveRequests++;
             try
             {
-                yield return Request("speed-reply", payload, 1, 12, lines => reply = lines);
+                int budget = Mathf.Clamp(Mathf.FloorToInt(secondsLeft - .8f), 1, 4);
+                yield return Request("speed-reply", payload, 1, budget, lines => reply = lines);
             }
             finally { liveRequests--; }
             done(reply?[0] ?? LocalDialogue.Reply(actor, other, payload.history, payload.memories));
@@ -106,9 +107,13 @@ namespace CannibalCafe.SpeedEating
                 yield break;
 
             AiResult<string[]> response = null;
+            bool live = operation == "speed-reply";
+            float deadline = Time.realtimeSinceStartup + timeout;
             for (int i = 0; i < 3; i++)
             {
-                yield return relay.RequestLines("/v1/" + operation, payload, count, timeout, result => response = result);
+                int remaining = live ? Mathf.CeilToInt(deadline - Time.realtimeSinceStartup) : timeout;
+                if (remaining <= 0) break;
+                yield return relay.RequestLines("/v1/" + operation, payload, count, remaining, result => response = result);
                 if (response?.Success == true && response.Value.All(line => line.Length <= 280))
                 {
                     success(response.Value);
@@ -116,14 +121,17 @@ namespace CannibalCafe.SpeedEating
                     retryAt = 0;
                     yield break;
                 }
-                if (response?.ErrorCode != "busy" || i == 2)
-                    break;
-                yield return new WaitForSecondsRealtime(1.5f);
+                // A model can occasionally echo the supplied subject verbatim.
+                // Give a rejected profile one fresh attempt while still in the lobby.
+                if (i == 0 && operation == "speed-profile" && response?.ErrorCode == "invalid_model_response")
+                    continue;
+                if (response?.ErrorCode != "busy" || i == 2) break;
+                yield return new WaitForSecondsRealtime(live ? .24f : 1.5f);
             }
 
             // Avoid six consecutive session timeouts for an offline or older relay.
             if (response?.RelayUnavailable == true && response.ErrorCode != "busy")
-                retryAt = Time.realtimeSinceStartup + 30f;
+                retryAt = Time.realtimeSinceStartup + (live ? 6f : 30f);
             if (!fallbackReported)
             {
                 fallbackReported = true;
@@ -165,20 +173,21 @@ namespace CannibalCafe.SpeedEating
             }).ToArray();
         }
 
-        // Jones & Bergen, equation 1. Count perceived characters, including emoji, once.
-        // The caller subtracts time already spent generating the message.
+        // Adapted from Jones & Bergen for 60 s rounds. Reading and the variable pause
+        // stay separate from the faster mobile typing cadence.
         public static float TypingSeconds(string reply, string previousMessage)
         {
             int typed = new StringInfo(reply ?? "").LengthInTextElements;
             int read = new StringInfo(previousMessage ?? "").LengthInTextElements;
-            float delay = 1f + typed * (.3f + .03f * Normal()) + read * (.03f + .003f * Normal());
+            float delay = .7f + typed * Mathf.Clamp(.128f + .025f * Normal(), .085f, .185f)
+                                + Mathf.Min(1.75f, read * .021f);
             // Gamma(2.5, scale .25) equals one eighth of a chi-square with five degrees of freedom.
             for (int i = 0; i < 5; i++)
             {
                 float sample = Normal();
                 delay += sample * sample * .125f;
             }
-            return Mathf.Max(1f, delay);
+            return Mathf.Clamp(delay, 1.55f, 8.6f);
         }
     }
 }

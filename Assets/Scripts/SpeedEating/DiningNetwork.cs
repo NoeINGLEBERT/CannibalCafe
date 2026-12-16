@@ -12,8 +12,9 @@ namespace CannibalCafe.SpeedEating
     // the guest sends intents, the master replies with a per-seat state or message.
     public sealed class DiningNetwork : MonoBehaviourPunCallbacks, IOnEventCallback
     {
-        private const byte Command = 41, Snapshot = 42, Line = 43;
-        private const string HostKey = "dinnerHost", ModeKey = "mode", Mode = "SpeedEating.v1";
+        private const byte Command = 41, Snapshot = 42, Line = 43, Composing = 44, Presence = 45, ResumeCheck = 46;
+        private const int GraceSeconds = 120;
+        private const string HostKey = "dinnerHost", ModeKey = "mode", Mode = "SpeedEating.v2";
         private readonly Dictionary<string, string> rooms = new();
         private DiningMenu menu;
         private DinnerClient client;
@@ -21,7 +22,38 @@ namespace CannibalCafe.SpeedEating
         private OpenRouterChat relay;
         private string account, nickname;
         private bool entering, atTable, leaving, quitting;
-        private int guest;
+        private int guest, owner;
+        private string table;
+        private bool reconnecting, background, peerAway, quickAttempt;
+        private double graceUntil, nextAttempt, checkUntil;
+        private int checkId;
+        private bool checking;
+        private int lastShown;
+        private DinnerConnection connection;
+        private int Peer => host == null ? owner : guest;
+        private bool Paused => reconnecting || checking || peerAway || background;
+        private string version = Mode;
+#if CANNIBALCAFE_TEST_PLAYER
+        internal Stage TestPhase => client.Phase;
+        internal int TestOpponent => host.GuestProfile;
+        internal bool TestPaused => Paused;
+        internal bool TestJoined => atTable && !leaving && !reconnecting && PhotonNetwork.InRoom;
+        internal string TestRoom
+        {
+            get
+            {
+                foreach (var item in rooms)
+                    if (item.Value == "CafeProbeHost") return item.Key;
+                return null;
+            }
+        }
+        internal void Probe(string isolation)
+        {
+            version = "QA." + isolation;
+            PhotonNetwork.PhotonServerSettings.AppSettings.FixedRegion = "eu";
+        }
+        internal void EndProbe() => Leave(null);
+#endif
         private float retryAt;
         private string exitReason;
 
@@ -29,7 +61,9 @@ namespace CannibalCafe.SpeedEating
         {
             this.menu = menu;
             this.relay = relay;
+            connection = new DinnerConnection(transform, () => Leave(null));
             client = new DinnerClient(view, () => Leave(null), Send);
+            PhotonNetwork.KeepAliveInBackground = GraceSeconds;
         }
 
         public void Login(string id, string displayName)
@@ -55,13 +89,15 @@ namespace CannibalCafe.SpeedEating
             PhotonNetwork.AuthValues = new AuthenticationValues(account);
             PhotonNetwork.NickName = nickname;
             if (PhotonNetwork.ConnectUsingSettings())
-                PhotonNetwork.GameVersion = Mode;
+                PhotonNetwork.GameVersion = version;
             else menu.Notice("Unable to connect to the dining service.");
         }
 
         public override void OnConnectedToMaster()
         {
             if (account == null) { PhotonNetwork.Disconnect(); return; }
+            if (reconnecting && PhotonNetwork.RejoinRoom(table)) return;
+            if (reconnecting) Expired();
             if (!PhotonNetwork.InLobby && !PhotonNetwork.JoinLobby())
                 menu.Notice("Can't load dinners. Please try again.");
         }
@@ -78,7 +114,7 @@ namespace CannibalCafe.SpeedEating
             foreach (RoomInfo room in updates)
             {
                 if (!room.RemovedFromList && room.IsOpen && room.IsVisible && room.PlayerCount == 1 &&
-                    room.MaxPlayers == 2 && room.CustomProperties[ModeKey] as string == Mode &&
+                    room.MaxPlayers == 2 && room.CustomProperties[ModeKey] as string == version &&
                     room.CustomProperties[HostKey] is string name)
                     rooms[room.Name] = name;
                 else rooms.Remove(room.Name);
@@ -105,9 +141,11 @@ namespace CannibalCafe.SpeedEating
                 : PhotonNetwork.CreateRoom(Guid.NewGuid().ToString("N"), new RoomOptions
                 {
                     MaxPlayers = 2,
+                    PlayerTtl = GraceSeconds * 1000,
+                    EmptyRoomTtl = 60000,
                     IsOpen = true,
                     IsVisible = true,
-                    CustomRoomProperties = new Hashtable { [ModeKey] = Mode, [HostKey] = nickname },
+                    CustomRoomProperties = new Hashtable { [ModeKey] = version, [HostKey] = nickname },
                     CustomRoomPropertiesForLobby = new[] { ModeKey, HostKey }
                 });
             if (!started) Failed("Can't join this dinner. Please try again.");
@@ -123,11 +161,49 @@ namespace CannibalCafe.SpeedEating
         public override void OnCreateRoomFailed(short returnCode, string message) =>
             Failed("Can't host a dinner right now. Please try again.");
 
-        public override void OnJoinRoomFailed(short returnCode, string message) =>
+        public override void OnJoinRoomFailed(short returnCode, string message)
+        {
+            if (reconnecting)
+            {
+                if (returnCode == ErrorCode.JoinFailedFoundActiveJoiner)
+                {
+                    PhotonNetwork.Disconnect();
+                    return;
+                }
+                Expired();
+                if (PhotonNetwork.IsConnectedAndReady && !PhotonNetwork.InLobby) PhotonNetwork.JoinLobby();
+                return;
+            }
             Failed("This dinner is no longer available.");
+        }
 
         public override void OnJoinedRoom()
         {
+            if (reconnecting)
+            {
+                reconnecting = false;
+                if (PhotonNetwork.CurrentRoom.Name != table || PhotonNetwork.LocalPlayer.ActorNumber !=
+                    (host == null ? guest : owner))
+                {
+                    Leave("This dinner is no longer available.");
+                    return;
+                }
+                var other = PhotonNetwork.CurrentRoom.GetPlayer(Peer);
+                if (Peer != 0 && other == null)
+                {
+                    if (host == null || host.Phase != Stage.Lobby)
+                    {
+                        Leave("The other diner left the session.");
+                        return;
+                    }
+                    guest = 0;
+                    host.UpdatePlayers(1);
+                }
+                peerAway = other != null && other.IsInactive;
+                ResumeState();
+                Announce();
+                return;
+            }
             entering = false;
             leaving = false;
             atTable = true;
@@ -135,7 +211,10 @@ namespace CannibalCafe.SpeedEating
             menu.Hide();
             rooms.Clear();
             client.Reset();
-            if (account == null || PhotonNetwork.CurrentRoom.CustomProperties[ModeKey] as string != Mode)
+            table = PhotonNetwork.CurrentRoom.Name;
+            owner = PhotonNetwork.MasterClient.ActorNumber;
+            guest = PhotonNetwork.IsMasterClient ? 0 : PhotonNetwork.LocalPlayer.ActorNumber;
+            if (account == null || PhotonNetwork.CurrentRoom.CustomProperties[ModeKey] as string != version)
             {
                 Leave("This dinner is no longer available.");
                 return;
@@ -149,7 +228,7 @@ namespace CannibalCafe.SpeedEating
 
             try
             {
-                host = new DinnerHost(this, relay, () => PhotonNetwork.ServerTimestamp, LockRoom, Publish, Deliver);
+                host = new DinnerHost(this, relay, () => PhotonNetwork.ServerTimestamp, LockRoom, Publish, Deliver, Indicate);
                 var others = PhotonNetwork.PlayerListOthers;
                 guest = others.Length == 0 ? 0 : others[0].ActorNumber;
                 host.Start(1 + others.Length);
@@ -163,9 +242,18 @@ namespace CannibalCafe.SpeedEating
 
         public override void OnPlayerEnteredRoom(Player other)
         {
-            if (!atTable || leaving || host == null || host.Phase != Stage.Lobby) return;
+            if (!atTable || leaving) return;
+            if (other.ActorNumber == Peer)
+            {
+                peerAway = false;
+                ResumeState();
+                if (background) Announce();
+                return;
+            }
+            if (host == null || host.Phase != Stage.Lobby) return;
             guest = other.ActorNumber;
             host.UpdatePlayers(2);
+            if (background) Announce();
         }
 
         private void LockRoom()
@@ -176,17 +264,79 @@ namespace CannibalCafe.SpeedEating
 
         public override void OnPlayerLeftRoom(Player other)
         {
-            if (!atTable || leaving || client.Phase == Stage.Victory) return;
+            if (!atTable || leaving || other.ActorNumber != Peer || client.Phase == Stage.Victory) return;
+            if (other.IsInactive)
+            {
+                HoldPeer(true);
+                return;
+            }
+            peerAway = false;
             guest = 0;
-            if (host != null && host.Phase == Stage.Lobby) host.UpdatePlayers(1);
+            if (host != null && host.Phase == Stage.Lobby)
+            {
+                host.UpdatePlayers(1);
+                ResumeState();
+            }
             else Leave("The other diner left the session.");
         }
 
-        public override void OnMasterClientSwitched(Player newMasterClient)
+        // The game host is the original actor, even if PUN temporarily promotes
+        // the guest while Android has suspended the host process.
+        private void HoldPeer(bool away)
         {
-            // AI memories and hidden choices cannot be reconstructed by a replacement host.
-            if (atTable && !leaving && host == null && client.Phase != Stage.Victory)
-                Leave("The host left the session.");
+            // A rejoin fires OnPlayerEnteredRoom, then the peer also announces
+            // its presence. Replay the history only once for that transition.
+            if (peerAway == away) return;
+            if (away) graceUntil = Time.realtimeSinceStartupAsDouble + GraceSeconds;
+            peerAway = away;
+            ResumeState();
+        }
+
+        private void ResumeState()
+        {
+            host?.Pause(Paused);
+            if (Paused || leaving || !PhotonNetwork.InRoom) return;
+            connection.Hide();
+            lastShown = 0;
+            host?.Resync();
+        }
+
+        private void Announce()
+        {
+            if (Peer == 0 || !PhotonNetwork.InRoom || leaving) return;
+            Raise(Presence, background, Peer);
+            PhotonNetwork.SendAllOutgoingCommands();
+        }
+
+        private void OnApplicationPause(bool paused)
+        {
+            // OnApplicationFocus also fires when Android opens its keyboard.
+            if (background == paused) return;
+            background = paused;
+            if (!atTable || leaving || client.Phase == Stage.Victory) return;
+            double now = Time.realtimeSinceStartupAsDouble;
+            checking = false;
+            if (paused) graceUntil = now + GraceSeconds;
+            else if (!reconnecting && PhotonNetwork.InRoom)
+            {
+                // Android may have suspended UDP even though PUN still reports Joined.
+                // Require a round trip through the room server before advancing the
+                // clock. A self-targeted reliable event works even if both users left
+                // the foreground, without publishing any game data.
+                checking = true;
+                checkUntil = now + 2.5;
+                Raise(ResumeCheck, ++checkId, PhotonNetwork.LocalPlayer.ActorNumber);
+                PhotonNetwork.SendAllOutgoingCommands();
+                return;
+            }
+            ResumeState();
+            Announce();
+        }
+
+        private void Expired()
+        {
+            exitReason = "The table has closed. Please start a new dinner.";
+            ReturnToMenu();
         }
 
         private void Leave(string reason)
@@ -196,14 +346,26 @@ namespace CannibalCafe.SpeedEating
             exitReason = reason;
             StopAllCoroutines();
             host = null;
-            if (!PhotonNetwork.LeaveRoom(false)) PhotonNetwork.Disconnect();
+            if (!PhotonNetwork.InRoom)
+            {
+                ReturnToMenu();
+                if (PhotonNetwork.IsConnected) PhotonNetwork.Disconnect();
+            }
+            else if (!PhotonNetwork.LeaveRoom(false)) PhotonNetwork.Disconnect();
         }
 
-        public override void OnLeftRoom() => ReturnToMenu();
+        public override void OnLeftRoom()
+        {
+            // PUN calls OnLeftRoom before OnDisconnected on a network timeout.
+            if (leaving) ReturnToMenu();
+        }
 
         private void ReturnToMenu()
         {
             StopAllCoroutines();
+            reconnecting = peerAway = quickAttempt = checking = false;
+            connection.Hide();
+            table = null;
             host = null;
             guest = 0;
             entering = atTable = leaving = false;
@@ -221,6 +383,20 @@ namespace CannibalCafe.SpeedEating
         public override void OnDisconnected(DisconnectCause cause)
         {
             if (quitting || account == null) return;
+            if (atTable && !leaving && client.Phase != Stage.Victory)
+            {
+                double now = Time.realtimeSinceStartupAsDouble;
+                if (!reconnecting)
+                {
+                    if (!checking && !background) graceUntil = now + GraceSeconds;
+                    quickAttempt = true;
+                }
+                checking = false;
+                nextAttempt = now + (reconnecting ? 3 : .25);
+                reconnecting = true;
+                host?.Pause(true);
+                return;
+            }
             exitReason = "Connection lost. Reconnecting…";
             ReturnToMenu();
             menu.Rooms(rooms);
@@ -237,6 +413,32 @@ namespace CannibalCafe.SpeedEating
                     Connect();
                 return;
             }
+            if (Paused)
+            {
+                double now = Time.realtimeSinceStartupAsDouble;
+                if (background) return;
+                if (now >= graceUntil)
+                {
+                    Leave("The other diner could not reconnect.");
+                    return;
+                }
+                int seconds = Mathf.CeilToInt((float)(graceUntil - now));
+                if (checking && now >= checkUntil)
+                {
+                    if (PhotonNetwork.InRoom) PhotonNetwork.Disconnect();
+                    return;
+                }
+                if (checking && now < checkUntil - 2) return;
+                if (lastShown != seconds) connection.Show(reconnecting || checking, seconds);
+                lastShown = seconds;
+                if (reconnecting && now >= nextAttempt && PhotonNetwork.NetworkClientState == ClientState.Disconnected)
+                {
+                    nextAttempt = now + 3;
+                    if (!quickAttempt || !PhotonNetwork.ReconnectAndRejoin()) Connect();
+                    quickAttempt = false;
+                }
+                return;
+            }
             host?.Tick();
             client.Tick(PhotonNetwork.ServerTimestamp);
         }
@@ -245,13 +447,13 @@ namespace CannibalCafe.SpeedEating
 
         private bool Send(int version, Intent intent, int value, string text)
         {
-            if (!atTable || leaving) return false;
+            if (!atTable || leaving || Paused) return false;
             if (host != null)
             {
                 host.Handle(0, version, intent, value, text);
                 return true;
             }
-            return Raise(Command, new object[] { version, (int)intent, value, text }, PhotonNetwork.MasterClient.ActorNumber);
+            return Raise(Command, new object[] { version, (int)intent, value, text }, owner);
         }
 
         private bool Raise(byte code, object payload, int actor)
@@ -259,7 +461,7 @@ namespace CannibalCafe.SpeedEating
             if (leaving || actor == 0 || !PhotonNetwork.InRoom) return false;
             if (PhotonNetwork.RaiseEvent(code, payload, new RaiseEventOptions { TargetActors = new[] { actor } },
                 SendOptions.SendReliable)) return true;
-            Leave("Connection lost. Please join a new dinner.");
+            if (!reconnecting) PhotonNetwork.Disconnect();
             return false;
         }
 
@@ -275,9 +477,29 @@ namespace CannibalCafe.SpeedEating
             else Raise(Line, new object[] { version, text, sent }, guest);
         }
 
+        private void Indicate(int seat, int version, bool writing)
+        {
+            if (seat == 0) client.Indicate(version, writing);
+            else Raise(Composing, new object[] { version, writing }, guest);
+        }
+
         public void OnEvent(EventData evt)
         {
             if (!atTable || leaving || !PhotonNetwork.InRoom) return;
+            if (checking && evt.Code == ResumeCheck && evt.Sender == PhotonNetwork.LocalPlayer.ActorNumber &&
+                evt.CustomData is int id && id == checkId)
+            {
+                checking = false;
+                ResumeState();
+                Announce();
+                return;
+            }
+            if (evt.Sender != Peer || evt.Sender == 0) return;
+            if (evt.Code == Presence && evt.CustomData is bool away)
+            {
+                HoldPeer(away);
+                return;
+            }
             if (host != null)
             {
                 if (evt.Code == Command && evt.Sender == guest && evt.CustomData is object[] data &&
@@ -285,11 +507,13 @@ namespace CannibalCafe.SpeedEating
                     host.Handle(1, version, (Intent)intent, value, data[3] as string);
                 return;
             }
-            if (evt.Sender != PhotonNetwork.MasterClient.ActorNumber) return;
             if (evt.Code == Snapshot && evt.CustomData is string json)
             {
                 if (!client.AcceptRemote(json)) Leave("The dinner data is incomplete. Please try again.");
             }
+            else if (evt.Code == Composing && evt.CustomData is object[] status && status.Length == 2 &&
+                     status[0] is int phase && status[1] is bool writing)
+                client.Indicate(phase, writing);
             else if (evt.Code == Line && evt.CustomData is object[] line && line.Length == 3 &&
                      line[0] is int epoch && line[1] is string text && text.Length <= 280 && line[2] is bool sent)
                 client.Message(epoch, text, sent);

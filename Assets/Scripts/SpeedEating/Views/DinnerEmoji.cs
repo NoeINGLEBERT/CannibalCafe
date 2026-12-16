@@ -14,6 +14,9 @@ namespace CannibalCafe.SpeedEating
         readonly List<TMP_Asset> previous, active;
         Font source;
         TMP_FontAsset system;
+#if UNITY_ANDROID && !UNITY_EDITOR
+        readonly AndroidEmoji android;
+#endif
 
         internal DinnerEmoji()
         {
@@ -21,8 +24,11 @@ namespace CannibalCafe.SpeedEating
             active = previous == null ? new List<TMP_Asset>() : new List<TMP_Asset>(previous);
             var sprites = Resources.Load<TMP_SpriteAsset>("Sprite Assets/EmojiOne");
             if (sprites && !active.Contains(sprites)) active.Add(sprites);
-            if (Application.platform == RuntimePlatform.Android) AddSystemFont("Noto Color Emoji");
+#if UNITY_ANDROID && !UNITY_EDITOR
+            android = new AndroidEmoji(sprites);
+#endif
             if (Application.platform == RuntimePlatform.IPhonePlayer) AddSystemFont("Apple Color Emoji");
+            if (Application.platform == RuntimePlatform.WindowsPlayer) AddSystemFont("Segoe UI Emoji");
             TMP_Settings.emojiFallbackTextAssets = active;
         }
 
@@ -30,9 +36,19 @@ namespace CannibalCafe.SpeedEating
         {
             try
             {
-                source = Font.CreateDynamicFontFromOSFont(family, 64);
-                if (!source) return;
-                system = TMP_FontAsset.CreateFontAsset(source, 64, 1, GlyphRenderMode.COLOR, 1024, 1024);
+                if (Application.platform == RuntimePlatform.WindowsPlayer)
+                {
+                    var fonts = Environment.GetFolderPath(Environment.SpecialFolder.Fonts);
+                    var file = System.IO.Path.Combine(fonts, "seguiemj.ttf");
+                    if (!System.IO.File.Exists(file)) return;
+                    system = TMP_FontAsset.CreateFontAsset(file, 0, 64, 1, GlyphRenderMode.COLOR, 1024, 1024);
+                }
+                else
+                {
+                    source = Font.CreateDynamicFontFromOSFont(family, 64);
+                    if (!source) return;
+                    system = TMP_FontAsset.CreateFontAsset(source, 64, 1, GlyphRenderMode.COLOR, 1024, 1024);
+                }
                 if (system) active.Add(system);
             }
             catch (Exception ex) when (ex is ArgumentException || ex is UnityException)
@@ -41,8 +57,27 @@ namespace CannibalCafe.SpeedEating
             }
         }
 
+        internal void Bind(TMP_Text input)
+        {
+#if UNITY_ANDROID && !UNITY_EDITOR
+            android.Bind(input);
+#endif
+        }
+
+        internal string Prepare(TMP_Text label, string value)
+        {
+#if UNITY_ANDROID && !UNITY_EDITOR
+            return android.Prepare(label, value);
+#else
+            return value;
+#endif
+        }
+
         public void Dispose()
         {
+#if UNITY_ANDROID && !UNITY_EDITOR
+            android.Dispose();
+#endif
             if (TMP_Settings.emojiFallbackTextAssets == active)
                 TMP_Settings.emojiFallbackTextAssets = previous;
             if (system)

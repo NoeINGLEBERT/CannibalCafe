@@ -28,6 +28,10 @@ namespace CannibalCafe.SpeedEating
             {
                 if (Phase == Stage.Chat) send(state.version, Intent.Message, 0, text);
             };
+            view.Typing = writing =>
+            {
+                if (Phase == Stage.Chat) send(state.version, Intent.Typing, writing ? 1 : 0, null);
+            };
             view.Vote = value =>
             {
                 if (Phase == Stage.Chat) send(state.version, Intent.Vote, value, null);
@@ -71,34 +75,41 @@ namespace CannibalCafe.SpeedEating
                 update.completed < 0 || update.completed > DinnerMatch.Population) return false;
 
             bool ValidId(int id) => id >= 0 && id < DinnerMatch.Population;
+            if (update.phase == Stage.Reservation || (update.sync && update.phase != Stage.Lobby))
+            {
+                if (update.roster?.Length != DinnerMatch.Population) return false;
+                for (int i = 0; i < update.roster.Length; i++)
+                {
+                    var p = update.roster[i];
+                    if (p == null || p.index != i || p.answers?.Length != 3 || p.prompts?.Length != 3) return false;
+                }
+            }
+            bool hasProfiles = roster != null || update.sync;
+            if (update.vote < -1 || update.vote > 1 || update.recent?.Length > 24 ||
+                update.recent?.Any(n => n == null || string.IsNullOrWhiteSpace(n.text) || n.text.Length > 280) == true)
+                return false;
             switch (update.phase)
             {
                 case Stage.Lobby:
                     if (update.profile != -1) return false;
                     break;
                 case Stage.Reservation:
-                    if (!ValidId(update.profile) || update.roster?.Length != DinnerMatch.Population) return false;
-                    for (int i = 0; i < update.roster.Length; i++)
-                    {
-                        var p = update.roster[i];
-                        if (p == null || p.index != i || p.answers?.Length != 3 || p.prompts?.Length != 3)
-                            return false;
-                    }
+                    if (!ValidId(update.profile)) return false;
                     break;
                 case Stage.Reveal:
                 case Stage.Chat:
-                    if (roster == null || !ValidId(update.profile)) return false;
+                    if (!hasProfiles || !ValidId(update.profile)) return false;
                     break;
                 case Stage.Order:
-                    if (roster == null || update.choices == null || !update.choices.All(ValidId) ||
+                    if (!hasProfiles || update.choices == null || !update.choices.All(ValidId) ||
                         update.choices.Length > 5 || update.choices.Length == 0) return false;
                     break;
                 case Stage.Check:
-                    if (roster == null || update.receipts?.Any(r => r?.victims == null || !r.victims.All(ValidId)) == true)
+                    if (!hasProfiles || update.receipts?.Any(r => r?.victims == null || !r.victims.All(ValidId)) == true)
                         return false;
                     break;
                 case Stage.Victory:
-                    if (roster == null || (update.profile != -1 && !ValidId(update.profile))) return false;
+                    if (!hasProfiles || (update.profile != -1 && !ValidId(update.profile))) return false;
                     break;
                 default: return false;
             }
@@ -109,11 +120,11 @@ namespace CannibalCafe.SpeedEating
         public void Accept(SeatUpdate update)
         {
             if (state != null && update.version < state.version) return;
-            if (state != null && update.version == state.version &&
+            if (!update.sync && state != null && update.version == state.version &&
                 Phase != Stage.Lobby && Phase != Stage.Reservation) return;
             state = update;
-            submitted = false;
-            if (Phase == Stage.Reservation) roster = state.roster;
+            submitted = state.waiting;
+            if (Phase == Stage.Reservation || state.sync) roster = state.roster;
             DatingProfile profile = null;
             if (Phase == Stage.Reservation || Phase == Stage.Chat || Phase == Stage.Reveal ||
                 (Phase == Stage.Victory && state.profile != -1)) profile = roster[state.profile];
@@ -126,12 +137,15 @@ namespace CannibalCafe.SpeedEating
                 case Stage.Reveal:
                 case Stage.Chat:
                     view.Conversation(profile, Phase == Stage.Reveal);
+                    if (Phase == Stage.Chat && state.sync) view.Restore(state.recent, state.vote);
                     break;
                 case Stage.Order:
-                    view.Orders(roster, state.choices, state.cooldown);
+                    if (submitted) view.Waiting(true);
+                    else view.Orders(roster, state.choices, state.cooldown);
                     break;
                 case Stage.Check:
-                    view.Check(roster, state.receipts ?? Array.Empty<Receipt>());
+                    if (submitted) view.Waiting(false);
+                    else view.Check(roster, state.receipts ?? Array.Empty<Receipt>());
                     break;
                 case Stage.Victory:
                     view.Victory(profile);
@@ -149,6 +163,11 @@ namespace CannibalCafe.SpeedEating
         {
             if (Phase == Stage.Chat && state.version == version)
                 view.Message(text, sent);
+        }
+
+        public void Indicate(int version, bool writing)
+        {
+            if (Phase == Stage.Chat && state.version == version) view.Indicate(writing);
         }
     }
 }

@@ -34,15 +34,20 @@ namespace CannibalCafe.SpeedEating
             welcome = root.Find("WelcomePanel");
             login = root.Find("LoginPanel");
             create = root.Find("CreateAccountPanel");
-            email = Input(welcome, "EmailInput", next);
+            email = Input(welcome, "EmailInput");
             email.keyboardType = TouchScreenKeyboardType.EmailAddress;
-            loginPassword = Input(login, "PasswordInput", submit);
-            createPassword = Input(create, "PasswordInput", submit);
-            username = Input(create, "UsernameInput", createPassword.ActivateInputField);
+            loginPassword = Input(login, "PasswordInput");
+            createPassword = Input(create, "PasswordInput");
+            username = Input(create, "UsernameInput");
             usernameHeader = create.Find("UsernameHeader").GetComponent<TMP_Text>();
             passwordHeader = create.Find("PasswordHeader").GetComponent<TMP_Text>();
 
             var mailButton = welcome.Find("ContinueEmailButton");
+            var terms = welcome.Find("UserConditionsText").GetComponent<TMP_Text>();
+            terms.text = "By joining Cannibal Café, you agree that chats with simulated dates are processed by " +
+                "Mater-IA to generate their replies. Chats between players stay out of the AI service.\n\n" +
+                "In the event of an unexpected disappearance, our staff will be happy to help, " +
+                "provided the missing guest has not already been served. Bon appétit!";
             mailButton.Find("ButtonText").GetComponent<TMP_Text>().text = "Continue with e-mail address";
             mailButton.GetComponent<Button>().onClick.AddListener(next);
             welcome.Find("ContinueGoogleButton").GetComponent<Button>().onClick.AddListener(google);
@@ -59,12 +64,13 @@ namespace CannibalCafe.SpeedEating
             Link(create, "Change e-mail address", 50, () => Show(Page.Welcome));
         }
 
-        TMP_InputField Input(Transform panel, string path, UnityAction submit)
+        TMP_InputField Input(Transform panel, string path)
         {
             var field = panel.Find(path).GetComponent<TMP_InputField>();
             field.richText = false;
             field.textComponent.richText = false;
-            field.onSubmit.AddListener(_ => submit());
+            field.lineType = TMP_InputField.LineType.SingleLine;
+            field.gameObject.AddComponent<CafeField>().Bind(field, true);
             field.onValueChanged.AddListener(_ =>
             {
                 if (!forms.interactable) return;
@@ -140,6 +146,8 @@ namespace CannibalCafe.SpeedEating
 
         public void Show(Page page)
         {
+            bool back = forms.gameObject.activeSelf && page == Page.Welcome;
+            bool change = !forms.gameObject.activeSelf || Current != page;
             Current = page;
             ClearPasswords();
             loading.gameObject.SetActive(false);
@@ -162,6 +170,20 @@ namespace CannibalCafe.SpeedEating
             Mark(loginPassword, false);
             Mark(username, false);
             Mark(createPassword, false);
+            if (!change) return;
+            CafeMotion.Turn(back ? -1 : 1);
+            CafeMotion.Rise(title.transform, .08f);
+            CafeMotion.Rise(page == Page.Welcome ? email.transform : page == Page.Login ?
+                loginPassword.transform : username.transform, .125f);
+            if (page == Page.Create) CafeMotion.Rise(createPassword.transform, .16f);
+            var action = panel.Find(page == Page.Welcome ? "ContinueEmailButton" :
+                page == Page.Login ? "LogInButton" : "CreateAccountButton");
+            CafeMotion.Rise(action, .19f);
+            if (page == Page.Welcome)
+            {
+                CafeMotion.Rise(welcome.Find("ContinueGoogleButton"), .225f);
+                CafeMotion.Rise(welcome.Find("UserConditionsText"), .25f, -16, 1);
+            }
         }
 
         public void Busy()
@@ -174,6 +196,8 @@ namespace CannibalCafe.SpeedEating
         {
             forms.interactable = true;
             Message(message, true);
+            CafeMotion.Sound(Cue.Pass, .65f);
+            CafeMotion.Pop(title.transform, .94f);
             Mark(email, badEmail);
             Mark(username, badName);
             Mark(Current == Page.Login ? loginPassword : createPassword, badPassword);
@@ -188,6 +212,7 @@ namespace CannibalCafe.SpeedEating
 
         void Mark(TMP_InputField field, bool invalid)
         {
+            field.GetComponent<CafeField>().Invalid = invalid;
             field.textComponent.color = invalid ? Invalid : Paper;
             if (field == username) usernameHeader.color = invalid ? Invalid : Ink;
             if (field == createPassword) passwordHeader.color = invalid ? Invalid : Ink;

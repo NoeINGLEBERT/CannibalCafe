@@ -25,6 +25,7 @@ class GameServer:
         self.slots = asyncio.Semaphore(2)
         self.batch = asyncio.Semaphore(1)
         self.model = os.environ.get("CANNIBALCAFE_MODEL", "qwen3.8:27b")
+        self.speed_model = os.environ.get("CANNIBALCAFE_SPEED_MODEL") or self.model
 
     async def connections(self, app):
         async with aiohttp.ClientSession() as self.http:
@@ -60,7 +61,8 @@ class GameServer:
         operation = request.path.rsplit("/", 1)[-1]
         try:
             payload = await request.json()
-            ollama_request = request_for(operation, payload, self.model)
+            model = self.speed_model if operation.startswith("speed-") else self.model
+            ollama_request = request_for(operation, payload, model)
         except (ValueError, KeyError, TypeError, RecursionError):
             return error("invalid_payload", 400)
         try:

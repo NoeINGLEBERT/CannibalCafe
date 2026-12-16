@@ -28,7 +28,7 @@ namespace CannibalCafe.SpeedEating
         {
             var ticket = SessionTicketStore.Load();
             view.Loading(!string.IsNullOrEmpty(ticket));
-            yield return new WaitForSecondsRealtime(.55f);
+            yield return CafeSplash.Open(transform, !string.IsNullOrEmpty(ticket));
             if (string.IsNullOrEmpty(ticket))
             {
                 view.Show(Page.Welcome);

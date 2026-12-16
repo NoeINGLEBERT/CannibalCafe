@@ -11,20 +11,20 @@ namespace CannibalCafe.SpeedEating
         public Action Leave, Ready, Continue;
         public Action<int> Vote, Order;
         public Action<string> Send;
+        internal Action<bool> Typing;
 
         Transform root, lobby, chat, orders, check, victory;
         DinnerChat conversation;
         DinnerOrders orderList;
         DinnerCheck receipt;
         DinnerProfile profile;
-        DinnerEmoji emoji;
+        internal DinnerEmoji Emoji { get; private set; }
 
         Button back, consent;
         Image[] slots;
         Sprite goBack, locked, dot, player, confirmed;
         Material wine;
-        AudioSource audioSource;
-        AudioClip complete;
+        Transform visible;
         float progress, target;
         bool playedClink;
 
@@ -38,8 +38,9 @@ namespace CannibalCafe.SpeedEating
             orders = root.Find("OrderPanel");
             check = root.Find("CheckPanel");
             victory = root.Find("VictoryPanel");
-            // The victory portrait extends past the frame on tablets and desktop.
-            if (!victory.TryGetComponent<RectMask2D>(out _)) victory.gameObject.AddComponent<RectMask2D>();
+            // The authored title card has a fixed height. Match its paper below
+            // the card too, including the space added by an extra-tall display.
+            victory.GetComponent<Image>().color = Cream;
 
             // The original decorative images sit in front of several controls.
             foreach (Transform panel in new[] { lobby, chat, orders, check })
@@ -49,11 +50,6 @@ namespace CannibalCafe.SpeedEating
             fill.raycastTarget = false;
             wine = new Material(fill.material);
             fill.material = wine;
-            complete = clink;
-            audioSource = gameObject.AddComponent<AudioSource>();
-            audioSource.playOnAwake = false;
-            if (!FindFirstObjectByType<AudioListener>())
-                gameObject.AddComponent<AudioListener>();
 
             this.locked = locked;
             back = At<Button>(lobby, "BackButton");
@@ -68,8 +64,8 @@ namespace CannibalCafe.SpeedEating
             player = slots[1].sprite;
             dot = At<Image>(lobby, "ConnectedPlayers/Player3").sprite;
 
-            emoji = new DinnerEmoji();
-            profile = new DinnerProfile(root.Find("SpeedEatingVillagerPanel"));
+            Emoji = new DinnerEmoji();
+            profile = new DinnerProfile(root.Find("SpeedEatingVillagerPanel"), Emoji);
             conversation = chat.Find("Messages").gameObject.AddComponent<DinnerChat>();
             conversation.Initialize(this, profile, sent, received, liked, disliked);
             orderList = new DinnerOrders(orders, contact, locked, index => Order?.Invoke(index));
@@ -81,6 +77,8 @@ namespace CannibalCafe.SpeedEating
 
         void Show(Transform panel)
         {
+            bool change = visible != panel;
+            visible = panel;
             if (panel != chat && panel != lobby) profile.Hide();
             lobby.gameObject.SetActive(panel == lobby);
             chat.gameObject.SetActive(panel == chat);
@@ -88,6 +86,15 @@ namespace CannibalCafe.SpeedEating
             check.gameObject.SetActive(panel == check);
             victory.gameObject.SetActive(panel == victory);
             root.gameObject.SetActive(panel != null);
+            if (!change || !panel) return;
+            CafeMotion.Turn(panel == check ? -1 : 1, panel == check ? Cue.Paper : Cue.Page);
+            if (panel == lobby)
+            {
+                CafeMotion.Rise(lobby.Find("Glass"), .06f, 0, .85f, .45f);
+                CafeMotion.Rise(lobby.Find("GlassFill"), .06f, 0, .85f, .45f);
+                CafeMotion.Rise(consent.transform, .15f);
+            }
+            if (panel == orders) CafeMotion.Rise(orders.Find("SkipButton"), .2f);
         }
 
         public void Hide()
@@ -96,23 +103,23 @@ namespace CannibalCafe.SpeedEating
             progress = target = 0;
             wine.SetFloat("_Fill", 0);
             playedClink = false;
-            audioSource.Stop();
         }
 
         public void Lobby(int completed, bool[] ready, int localSeat, DatingProfile mine)
         {
             Show(lobby);
             target = Mathf.Clamp01((float)completed / DinnerMatch.Population);
-            if (target >= 1 && !playedClink)
-            {
-                playedClink = true;
-                if (complete) audioSource.PlayOneShot(complete);
-            }
             for (int i = 0; i < slots.Length; ++i)
             {
                 bool joined = i < ready.Length;
                 bool agreed = joined && ready[i];
-                slots[i].sprite = agreed ? confirmed : joined ? player : dot;
+                var icon = agreed ? confirmed : joined ? player : dot;
+                if (slots[i].sprite != icon)
+                {
+                    if (agreed) CafeMotion.Sound(Cue.Confirm, .7f);
+                    CafeMotion.Pop(slots[i].transform, .55f);
+                }
+                slots[i].sprite = icon;
                 slots[i].color = agreed ? Red : new Color32(242, 242, 230, 64);
             }
 
@@ -138,11 +145,16 @@ namespace CannibalCafe.SpeedEating
             if (!lobby || !lobby.gameObject.activeInHierarchy || progress == target) return;
             progress = Mathf.MoveTowards(progress, target, Time.unscaledDeltaTime);
             wine.SetFloat("_Fill", progress);
+            if (progress >= 1 && !playedClink)
+            {
+                playedClink = true;
+                CafeMotion.Sound(Cue.Clink);
+            }
         }
 
         void OnDestroy()
         {
-            emoji?.Dispose();
+            Emoji?.Dispose();
             if (wine) Destroy(wine);
         }
 
@@ -155,6 +167,9 @@ namespace CannibalCafe.SpeedEating
         public void Timer(float secondsLeft, bool reveal) => conversation.Timer(secondsLeft, reveal);
 
         public void Message(string text, bool sent) => conversation.Message(text, sent);
+
+        internal void Indicate(bool writing) => conversation.Indicate(writing);
+        internal void Restore(ChatNote[] messages, int vote) => conversation.Restore(messages, vote);
 
         public void Orders(DatingProfile[] profiles, int[] choices, bool cooldown)
         {
@@ -179,6 +194,10 @@ namespace CannibalCafe.SpeedEating
             Show(victory);
             Portrait(victory, winner);
             Label(victory, "Panel/Title", winner == null ? "No one survived!" : winner.FullName + " has won!");
+            CafeMotion.Sound(Cue.Finale);
+            CafeMotion.Rise(victory.Find("Portrait"), .05f, -95, .86f, .62f);
+            CafeMotion.Rise(victory.Find("Panel"), .22f, -60, .98f, .52f);
+            CafeMotion.Rise(victory.Find("SkipButton"), .42f, -30, .94f, .36f);
         }
     }
 }

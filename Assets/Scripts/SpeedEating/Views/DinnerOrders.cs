@@ -56,10 +56,13 @@ namespace CannibalCafe.SpeedEating
         {
             Clear(contacts.content);
             ShowPopup(false);
+            float delay = .075f;
             foreach (int index in choices)
             {
                 var person = profiles[index];
                 var row = UnityEngine.Object.Instantiate(contact, contacts.content).transform;
+                CafeMotion.Bind(row);
+                CafeMotion.Rise(row, delay += .052f, 0, .89f, .35f, bounce: true);
                 Portrait(row, person);
                 Label(row, "Name", person.FullName);
                 Label(row, "Archetype", person.trait + " " + person.occupation);
@@ -82,6 +85,11 @@ namespace CannibalCafe.SpeedEating
         void ShowPopup(bool show)
         {
             popup.gameObject.SetActive(show);
+            if (show)
+            {
+                CafeMotion.Sound(Cue.Paper);
+                CafeMotion.Rise(popup, 0, -60, .89f, .36f, bounce: true);
+            }
             // The authored confirmation button straddles the bottom border of the popup.
             // Hide the rows behind it without resetting the ScrollRect position.
             list.alpha = show ? 0 : 1;

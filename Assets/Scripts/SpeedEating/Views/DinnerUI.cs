@@ -47,7 +47,7 @@ namespace CannibalCafe.SpeedEating
 
         internal static IEnumerator Tween(float duration, Action<float> draw)
         {
-            for (float elapsed = 0; elapsed < duration; elapsed += Time.unscaledDeltaTime)
+            for (float elapsed = 0; !CafeMotion.Reduced && elapsed < duration; elapsed += Time.unscaledDeltaTime)
             {
                 draw(Mathf.SmoothStep(0, 1, elapsed / duration));
                 yield return null;

@@ -44,6 +44,7 @@ namespace CannibalCafe.SpeedEating
             next.gameObject.SetActive(false);
             waiting.gameObject.SetActive(true);
             waiting.alpha = 1;
+            CafeMotion.Rise(waiting.transform, 0, -18, 1, .22f, fade: false);
             Label(transform, "WaitingText", submittedOrder ? OrdersPending : PlayersPending);
         }
 
@@ -80,6 +81,7 @@ namespace CannibalCafe.SpeedEating
         {
             yield return Tween(.2f, t => waiting.alpha = 1 - t);
             waiting.gameObject.SetActive(false);
+            CafeMotion.Sound(Cue.Paper);
             yield return Tween(.5f, SetPosition);
             canSwipe = true;
         }
@@ -96,7 +98,9 @@ namespace CannibalCafe.SpeedEating
 
         IEnumerator Open()
         {
+            CafeMotion.Sound(Cue.Paper);
             yield return Tween(.45f, SetCover);
+            CafeMotion.Sound(Cue.Confirm, .7f);
             yield return new WaitForSecondsRealtime(2);
             next.interactable = false;
             next.gameObject.SetActive(true);
@@ -106,6 +110,7 @@ namespace CannibalCafe.SpeedEating
 
         IEnumerator Close()
         {
+            CafeMotion.Sound(Cue.Paper);
             next.gameObject.SetActive(false);
             yield return Tween(.3f, t => SetCover(1 - t));
             Label(transform, "WaitingText", PlayersPending);

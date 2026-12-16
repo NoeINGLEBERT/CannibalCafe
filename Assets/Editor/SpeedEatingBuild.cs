@@ -5,11 +5,65 @@ using UnityEditor.Build;
 using UnityEditor.Build.Reporting;
 using UnityEngine;
 using UnityEngine.SceneManagement;
+#if UNITY_ANDROID
+using UnityEditor.Android;
+#endif
 
 namespace CannibalCafe.SpeedEating
 {
     public static class SpeedEatingBuild
     {
+        // Keep the café artwork and portrait defaults local to MainLobby. The same
+        // Unity project also produces the independent, landscape Fellowship demo.
+        sealed class MainLobbySettings : IDisposable
+        {
+            readonly bool splash = PlayerSettings.SplashScreen.show;
+            readonly FullScreenMode mode = PlayerSettings.fullScreenMode;
+            readonly int width = PlayerSettings.defaultScreenWidth, height = PlayerSettings.defaultScreenHeight;
+            readonly bool resizable = PlayerSettings.resizableWindow;
+            readonly Texture2D[] icons = PlayerSettings.GetIcons(NamedBuildTarget.Unknown, IconKind.Any);
+#if UNITY_ANDROID
+            readonly PlatformIcon[] adaptive = PlayerSettings.GetPlatformIcons(NamedBuildTarget.Android, AndroidPlatformIconKind.Adaptive);
+#endif
+            public void Apply(bool mobile)
+            {
+                PlayerSettings.SplashScreen.show = false;
+                var art = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Sprites/CannibalCafeIcon.png");
+                PlayerSettings.SetIcons(NamedBuildTarget.Unknown, new[] { art }, IconKind.Any);
+                if (!mobile)
+                {
+                    PlayerSettings.fullScreenMode = FullScreenMode.Windowed;
+                    PlayerSettings.defaultScreenWidth = 480;
+                    PlayerSettings.defaultScreenHeight = 980;
+                    PlayerSettings.resizableWindow = true;
+                }
+#if UNITY_ANDROID
+                if (mobile)
+                {
+                    const string root = "Assets/Sprites/App Icon/CannibalCafeIcon";
+                    var front = AssetDatabase.LoadAssetAtPath<Texture2D>(root + "Foreground.png");
+                    var back = AssetDatabase.LoadAssetAtPath<Texture2D>(root + "Background.png");
+                    var slots = PlayerSettings.GetPlatformIcons(NamedBuildTarget.Android, AndroidPlatformIconKind.Adaptive);
+                    foreach (var slot in slots) slot.SetTextures(new[] { back, front });
+                    PlayerSettings.SetPlatformIcons(NamedBuildTarget.Android, AndroidPlatformIconKind.Adaptive, slots);
+                }
+#endif
+            }
+
+            public void Dispose()
+            {
+                PlayerSettings.SplashScreen.show = splash;
+                PlayerSettings.fullScreenMode = mode;
+                PlayerSettings.defaultScreenWidth = width;
+                PlayerSettings.defaultScreenHeight = height;
+                PlayerSettings.resizableWindow = resizable;
+                PlayerSettings.SetIcons(NamedBuildTarget.Unknown, icons, IconKind.Any);
+#if UNITY_ANDROID
+                PlayerSettings.SetPlatformIcons(NamedBuildTarget.Android, AndroidPlatformIconKind.Adaptive, adaptive);
+#endif
+            }
+        }
+
         [MenuItem("Cannibal Café/Vérifier Speed Eating")]
         public static void Check()
         {
@@ -25,9 +79,58 @@ namespace CannibalCafe.SpeedEating
         // Separate test player with a simulated guest and clock. No credentials or relay required.
         public static void TestPlayer() => Build(true);
 
+        [MenuItem("Cannibal Café/Compiler Speed Eating Android (APK)")]
+        public static void Android() => Apk(false);
+
+        public static void AndroidTest() => Apk(true);
+
+        private static void Apk(bool test)
+        {
+            if (!BuildPipeline.IsBuildTargetSupported(BuildTargetGroup.Android, BuildTarget.Android))
+                throw new BuildFailedException("Installe Android Build Support, le SDK, le NDK et OpenJDK dans Unity Hub.");
+            if (EditorUserBuildSettings.activeBuildTarget != BuildTarget.Android)
+                throw new BuildFailedException("Active le profil Android avant de compiler l’APK.");
+            if (PlayerSettings.GetScriptingBackend(NamedBuildTarget.Android) != ScriptingImplementation.IL2CPP ||
+                (PlayerSettings.Android.targetArchitectures & AndroidArchitecture.ARM64) == 0)
+                throw new BuildFailedException("La version Android requiert IL2CPP et ARM64.");
+            Check();
+            string path = Path.GetFullPath(test ? "Builds/Android-QA/CafeProbe.apk" : "Builds/Android/CannibalCafe.apk");
+            Directory.CreateDirectory(Path.GetDirectoryName(path));
+            bool bundle = EditorUserBuildSettings.buildAppBundle;
+            bool export = EditorUserBuildSettings.exportAsGoogleAndroidProject;
+            var rotation = PlayerSettings.defaultInterfaceOrientation;
+            using var defaults = new MainLobbySettings();
+            defaults.Apply(true);
+            try
+            {
+                EditorUserBuildSettings.buildAppBundle = false;
+                EditorUserBuildSettings.exportAsGoogleAndroidProject = false;
+                PlayerSettings.defaultInterfaceOrientation = UIOrientation.Portrait;
+                var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions
+                {
+                    scenes = new[] { "Assets/Scenes/MainLobby.unity" },
+                    locationPathName = path,
+                    target = BuildTarget.Android,
+                    extraScriptingDefines = test ? new[] { "CANNIBALCAFE_TEST_PLAYER" } : Array.Empty<string>(),
+                    options = test ? BuildOptions.Development : BuildOptions.None
+                });
+                if (report.summary.result != BuildResult.Succeeded || !File.Exists(path))
+                    throw new BuildFailedException($"Build Android: {report.summary.result}");
+                Debug.Log($"Speed Eating APK built: {path} ({new FileInfo(path).Length} bytes)");
+            }
+            finally
+            {
+                EditorUserBuildSettings.buildAppBundle = bundle;
+                EditorUserBuildSettings.exportAsGoogleAndroidProject = export;
+                PlayerSettings.defaultInterfaceOrientation = rotation;
+            }
+        }
+
         private static void Build(bool check)
         {
             Check();
+            using var defaults = new MainLobbySettings();
+            defaults.Apply(false);
             string folder = check ? "SpeedEating-Check" : "SpeedEating";
             string output = Path.GetFullPath($"Builds/{folder}/CannibalCafe.exe");
             var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions
