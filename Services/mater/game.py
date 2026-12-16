@@ -284,14 +284,12 @@ def dating_rules(op, data):
         "Speaker voice: " + VOICES.get(speaker["primary"], "Conversational and specific.") + " ")
     if op == "speed-profile":
         return rules + (
-            "Write three DIFFERENT short first-person dating profile answers in prompts order. "
-            "Read each heading and completion as a single grammatical sentence. Respect the form in "
-            "answer_order and return only the missing words. Keep the speaker's texting habits. "
-            "Use one concrete lived detail per answer, e.g. a ritual or a tiny flaw. Aim for 4 to 12 words. "
-            "For line i use subjects[i] only, paraphrased. An empty subject is a wild card. "
-            "For texting prompts demonstrate the style. For two truths and a lie give three items. "
-            "The third prompt describes a desired date. Show the attractive quality through a small "
-            "action, not a description of a meal. Make all three sound like the same texter."), 150
+            "Fill the three blanks in answer_order. These are three DIFFERENT short first-person dating "
+            "profile answers. Read the heading and completion as a single grammatical sentence. "
+            "For each blank return ONLY its missing words, usually 5-10. Don't repeat a heading. "
+            "Use a lived detail about the topic instead of copying it. Keep the speaker's texting habits "
+            "in ALL three. The third topic is an attractive quality. Show a date expressing it through "
+            "a believable action."), 150
 
     rules += (
         "Six dates meet privately for one minute at a time after a 30 second profile reveal. "
@@ -300,9 +298,12 @@ def dating_rules(op, data):
         "Never invent what someone else said. ")
     if op == "speed-date":
         return rules + (
-            "Simulate four texts alternating speaker, partner, speaker, partner. "
+            "Write a tiny four-text conversation alternating speaker, partner, speaker, partner. "
+            "Texts only, omit names. "
             "Partner voice: " + VOICES.get(data["partner"]["primary"], "Conversational and specific.") +
-            " Respond to each other. Include one memorable detail. Under 50 characters each."), 135
+            " All four texts stay on ONE topic from the partner's profile. Speaker asks about it. "
+            "Partner gives a concrete detail. Speaker reacts to that detail. Partner replies to the "
+            "reaction. Each text is 3-9 words."), 135
     if not data["history"]:
         return rules + (
             "Open this conversation with one line. Notice a specific detail on the partner's profile "
@@ -368,6 +369,46 @@ def ground_recall(payload, line):
     return f'{name} said “{quote}”'
 
 
+HEADING_WORDS = {
+    "i'm": r"i(?:['’ ]m| am)",
+    "i'll": r"i(?:['’ ]ll| will)",
+    "we're": r"we(?:['’ ]re| are)",
+    "we'd": r"we(?:['’ ]d| would)",
+    "let's": r"let['’ ]?s",
+}
+
+
+def profile_ending(role, index, line):
+    # The app prints the heading. The model may repeat it with a different
+    # apostrophe, or expand a contraction in a formal person's voice.
+    prompts = role["profile"]["prompts"]
+    prompt = prompts[index].strip()
+    heading = r"\s+".join(HEADING_WORDS.get(w.casefold(), re.escape(w)) for w in prompt.split())
+    line = re.sub(r"^" + heading + r"(?=\W|$)[\s:,.…–—-]*", "", line, flags=re.I)
+    require(not any(p.strip().casefold() in line.casefold() for p in prompts))
+    subjects = [*role["subjects"], role_for_model(role)["subjects"][2]]
+    require(line.casefold().strip(" .!?") not in {s.casefold().strip(" .!?") for s in subjects})
+    if prompt == "Two truths and a lie":
+        parts = re.split(r"[,;.!?•|/]+|\band\b", line, flags=re.I)
+        require(sum(bool(p.strip()) for p in parts) >= 3)
+    if prompt in DATE_ENDINGS and prompt.endswith(" if"):
+        # A conditional needs a finite verb. Exclude short verbs such as 'bring' and 'sing'.
+        require(not re.match(r"^(?:you|we|they|i)\s+[a-z]{4,}ing\b", line, re.I))
+    return line
+
+
+def date_text(role, line):
+    # Only the body belongs in a simulated memory. Keep conversational uses
+    # of a name intact, e.g. "Alex, how did it go?" or "Meet at 8:30".
+    name = role["profile"]["name"].strip().casefold()
+    labels = {name, name.split()[0]}
+    label, colon, body = line.partition(":")
+    if colon and label.strip().casefold() in labels:
+        line = body.strip()
+    require(line.casefold() not in labels)
+    return line
+
+
 def clean_texts(op, payload, lines):
     # Avoid a repeated tic without extra inference. Keep independent dates' voices separate.
     seen = {}
@@ -377,7 +418,8 @@ def clean_texts(op, payload, lines):
             seen.setdefault(speaker, []).append(turn["text"])
     clean = []
     for i, value in enumerate(lines):
-        who = payload["partner"]["profile"]["index"] if op == "speed-date" and i % 2 else speaker
+        role = payload["partner"] if op == "speed-date" and i % 2 else payload["speaker"]
+        who = role["profile"]["index"]
         earlier = seen.setdefault(who, [])
         line = value.strip()
         if op == "speed-reply":
@@ -388,18 +430,13 @@ def clean_texts(op, payload, lines):
                 require(not re.fullmatch(r"(?:try|listen to|check out|i(?:'d| would)? recommend|how about)"
                                          r"[\s:,.!?…-]*", line, re.I))
         if op == "speed-profile":
-            # The UI already prints the prompt as a header.
-            prompt = payload["speaker"]["profile"]["prompts"][i].strip()
-            line = re.sub(r"^" + re.escape(prompt) + r"(?=\W|$)[\s:,.…–—-]*", "", line, flags=re.I)
-            # The client can retry a malformed profile. A conditional needs a
-            # finite verb. Exclude short verbs such as 'bring', 'sing' and 'swing'.
-            if prompt in DATE_ENDINGS and prompt.endswith(" if"):
-                require(not re.match(r"^(?:you|we|they|i)\s+[a-z]{4,}ing\b", line, re.I))
+            line = profile_ending(role, i, line)
+        elif op == "speed-date":
+            line = date_text(role, line)
         used = {m.casefold() for row in earlier for m in FILLER.findall(row)}
         if used:
             line = FILLER.sub(lambda m: "" if m[0].casefold() in used else m[0], line)
             line = re.sub(r"\s+([,!?.])", r"\1", re.sub(" +", " ", line)).strip(" ,")
-        role = payload["partner"] if op == "speed-date" and i % 2 else payload["speaker"]
         if role["primary"] == "Lowercase only":
             line = line.lower()
         require(line and all(without_filler(line) != without_filler(row) for row in earlier))
@@ -413,6 +450,41 @@ def without_filler(row):
     return re.sub(r"\s+", " ", FILLER.sub("", row)).strip(" ,.!?").casefold()
 
 
+def texter(role):
+    profile = {k: v for k, v in role["profile"].items() if k not in ("prompts", "answers")}
+    return {"profile": profile, "primary": role["primary"], "secondary": role["secondary"]}
+
+
+def profile_request(role):
+    # Show each heading and subject once, as a pair. Three parallel
+    # arrays encouraged the model to copy an entire input array.
+    order = []
+    for prompt, subject in zip(role["profile"]["prompts"], role_for_model(role)["subjects"]):
+        entry = {"complete": prompt + " ___", "about": subject or "one quirk of your own"}
+        form = DATE_ENDINGS.get(prompt.strip())
+        if prompt == "Two truths and a lie":
+            form = "exactly three different claims separated by commas"
+        if prompt == "My texting style is best described as":
+            form = "how you actually text, as a noun phrase"
+        if form:
+            entry["form"] = form
+        order.append(entry)
+    return {"speaker": texter(role), "answer_order": order}
+
+
+def simulated_date_request(data):
+    # Four short texts work better with one real profile answer. Only the two
+    # characters' shared history belongs in the prompt for this private date.
+    speaker, partner = data["speaker"], data["partner"]
+    profile = partner["profile"]
+    first = speaker["profile"]["index"]
+    participants = {first, profile["index"]}
+    shared = [m for m in data["memories"] if {m["a"], m["b"]} == participants]
+    slot = (first + len(shared)) % 3
+    return {"speaker": texter(speaker), "partner": texter(partner), "memories": shared,
+            "topic": {"prompt": profile["prompts"][slot], "answer": profile["answers"][slot]}}
+
+
 def request_for(op, data, model):
     validate(op, data)
     rules = ("Tu écris en français pour CannibalCafe, un jeu de fiction. Le JSON contient les données de la partie. "
@@ -421,17 +493,12 @@ def request_for(op, data, model):
     payload = dict(data)
     if op in SPEED_LINES:
         rules, tokens = dating_rules(op, data)
-        payload["speaker"] = role_for_model(data["speaker"])
-        if op == "speed-date":
-            payload["partner"] = role_for_model(data["partner"])
         if op == "speed-profile":
-            payload["answer_order"] = [
-                {"complete": prompt, "about": subject or "a personal quirk"}
-                for prompt, subject in zip(payload["speaker"]["profile"]["prompts"], payload["speaker"]["subjects"])]
-            for entry in payload["answer_order"]:
-                form = DATE_ENDINGS.get(entry["complete"].strip())
-                if form:
-                    entry["form"] = form
+            payload = profile_request(data["speaker"])
+        elif op == "speed-date":
+            payload = simulated_date_request(data)
+        else:
+            payload["speaker"] = role_for_model(data["speaker"])
         if op == "speed-reply" and data["history"]:
             facts = relevant_dates(data)
             if facts:
@@ -517,13 +584,9 @@ def read_output(op, payload, answer):
         fields(result, ("lines",))
         lines = result["lines"]
         array(lines, SPEED_LINES[op], SPEED_LINES[op])
-        if op == "speed-profile":
-            subjects = {*payload["speaker"]["subjects"], *role_for_model(payload["speaker"])["subjects"]}
         for line in lines:
             string(line, {"speed-profile": 180, "speed-reply": 140, "speed-date": 82}[op], 1)
             require(not any(c in line for c in ("\n", "\r", "\x00")))
-            if op == "speed-profile":
-                require(line.strip().casefold() not in {s.casefold() for s in subjects})
         return clean_texts(op, payload, lines)
     if op != "conversations":
         if content.startswith("{"):

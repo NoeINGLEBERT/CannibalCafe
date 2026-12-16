@@ -34,7 +34,12 @@ class SpeedEatingTests(unittest.TestCase):
         data = {"speaker": self.speaker}
         request = request_for("speed-profile", data, "local")
         self.assertEqual(request["format"]["properties"]["lines"]["minItems"], 3)
-        self.assertIn("subjects[i]", request["messages"][0]["content"])
+        self.assertIn("answer_order", request["messages"][0]["content"])
+        model_input = json.loads(request["messages"][1]["content"])
+        self.assertNotIn("subjects", model_input["speaker"])
+        self.assertNotIn("prompts", model_input["speaker"]["profile"])
+        self.assertNotIn("answers", model_input["speaker"]["profile"])
+        self.assertEqual(model_input["answer_order"][0], {"complete": "Ask me about ___", "about": "Baking"})
         lines = ["fresh bread on sunday", "playing piano after dinner", "picnics in the woods"]
         self.assertEqual(read_output("speed-profile", data, result(lines)), {"lines": lines})
         full = ["Ask me about fresh bread on sunday", "I go crazy for playing piano after dinner",
@@ -43,6 +48,33 @@ class SpeedEatingTests(unittest.TestCase):
         for bad in (lines[:2], [*lines, "extra"], self.speaker["subjects"], ["", *lines[1:]]):
             with self.subTest(bad=bad), self.assertRaises(Invalid):
                 read_output("speed-profile", data, result(bad))
+
+    def test_headings_and_topics_cannot_replace_the_answer(self):
+        self.speaker["profile"]["prompts"] = ["I'm the type of texter who", "Ask me about", "I'll fall for you if"]
+        self.speaker["profile"]["answers"] = [None] * 3
+        self.speaker["subjects"] = ["", "Baking", "An outdoorsy date"]
+        data = {"speaker": self.speaker}
+        lines = ["I am the type of texter who hits send too early", "ask me about the sourdough incident",
+                 "I ll fall for you if you carry the tent"]
+        expected = ["hits send too early", "the sourdough incident", "you carry the tent"]
+        self.assertEqual(read_output("speed-profile", data, result(lines))["lines"], expected)
+        lines[2] = "I’ll fall for you if you carry the tent"
+        self.assertEqual(read_output("speed-profile", data, result(lines))["lines"], expected)
+        for bad in ["ASK ME ABOUT BAKING.", "Ask me about", "bread. I'll fall for you if you cook"]:
+            with self.subTest(bad=bad), self.assertRaises(Invalid):
+                read_output("speed-profile", data, result([lines[0], bad, lines[2]]))
+
+    def test_two_truths_and_a_lie_needs_three_choices(self):
+        self.speaker["profile"]["prompts"][0] = "Two truths and a lie"
+        self.speaker["profile"]["answers"] = [None] * 3
+        self.speaker["subjects"][0] = ""
+        data = {"speaker": self.speaker}
+        request = request_for("speed-profile", data, "local")
+        self.assertIn("three different claims", request["messages"][1]["content"])
+        lines = ["I climb, I sing, I dislike tea", "playing jazz", "picnics in the woods"]
+        self.assertEqual(read_output("speed-profile", data, result(lines))["lines"][0], lines[0].lower())
+        with self.assertRaises(Invalid):
+            read_output("speed-profile", data, result(["I sing.", *lines[1:]]))
 
     def test_conditional_completion_is_a_clause_in_the_same_voice(self):
         self.speaker["profile"]["prompts"][2] = "I'll fall for you if"
@@ -91,6 +123,17 @@ class SpeedEatingTests(unittest.TestCase):
         self.assertEqual(read_output("speed-date", date, result(lines))["lines"],
                          ["hey there", "Good evening.", "up for jazz?", "With pleasure."])
 
+    def test_simulated_memory_contains_the_text_without_sender_labels(self):
+        self.speaker["profile"]["name"] = "Rae Watts"
+        self.partner["profile"]["name"] = "Ari Blake"
+        date = {"speaker": self.speaker, "partner": self.partner, "memories": []}
+        lines = ["Rae Watts: Early tomorrow?", "Ari: Meet at 8:30", "Ari, bring bread.", "Fine"]
+        self.assertEqual(read_output("speed-date", date, result(lines))["lines"],
+                         ["early tomorrow?", "meet at 8:30", "ari, bring bread.", "fine"])
+        for first in ["Rae", "RAE WATTS", "Rae: "]:
+            with self.subTest(first=first), self.assertRaises(Invalid):
+                read_output("speed-date", date, result([first, *lines[1:]]))
+
     def test_only_one_wild_card_and_never_third(self):
         self.speaker["subjects"][0] = ""
         request_for("speed-reply", self.reply, "local")
@@ -129,13 +172,28 @@ class SpeedEatingTests(unittest.TestCase):
         before = copy.deepcopy(date)
         request = request_for("speed-date", date, "local")
         self.assertEqual(date, before)
-        self.assertEqual(json.loads(request["messages"][1]["content"]), date)
+        sent = json.loads(request["messages"][1]["content"])
+        self.assertEqual(sent["topic"], {"prompt": "My ideal date involves", "answer": "a country picnic"})
+        self.assertEqual(sent["memories"], [])
+        for side in ("speaker", "partner"):
+            self.assertEqual(sent[side]["primary"], date[side]["primary"])
+            self.assertEqual(sent[side]["profile"]["index"], date[side]["profile"]["index"])
+            self.assertNotIn("subjects", sent[side])
+            self.assertNotIn("answers", sent[side]["profile"])
         self.assertEqual(request["format"]["properties"]["lines"]["maxItems"], 4)
         lines = ["hey", "hey you", "coffee?", "black please"]
         self.assertEqual(read_output("speed-date", date, result(lines)), {"lines": lines})
         for bad in (["x" * 100] * 4, ["a\nb"] * 4, lines[:3]):
             with self.assertRaises(Invalid):
                 read_output("speed-date", date, result(bad))
+
+    def test_simulated_rematch_changes_topic_without_leaking_other_dates(self):
+        shared = {"a": 3, "b": 2, "aName": "Alex 3", "bName": "Alex 2",
+                  "messages": [{"senderIndex": 3, "text": "Picnic tomorrow?"}]}
+        date = {"speaker": self.speaker, "partner": self.partner, "memories": [shared, self.memory]}
+        sent = json.loads(request_for("speed-date", date, "local")["messages"][1]["content"])
+        self.assertEqual(sent["memories"], [shared])
+        self.assertEqual(sent["topic"], {"prompt": "Ask me about", "answer": "my croissants"})
 
     def test_voice_is_stable_without_automatic_signatures(self):
         self.reply["history"] = [{"senderIndex": 2, "text": "ngl, fresh bread lol"},
