@@ -87,15 +87,37 @@ namespace CannibalCafe.SpeedEating
             var person = Resources.Load<DatingCatalog>("DatingCatalog").CreateTable()[0];
             view.Conversation(person.Profile, false);
             view.Send = s => { view.Message(s, true); return true; };
-            view.Message("Café? 😊 💜 🥐 🌹 🤔 👋🏾 👩‍🍳", false);
+            CheckEmojiDraft(transform.Find("SpeedEatingPanel/ChatPanel/MessageInput").GetComponent<TMP_InputField>());
+            view.Message("Café? 😊 💜 🥐 🌹 🤔 👋🏾 👩‍🍳 ☕️ ❤️ 😊️", false);
             yield return new WaitForSecondsRealtime(1);
             var row = transform.Find("SpeedEatingPanel/ChatPanel/Messages/Viewport/Content").GetChild(0);
             var label = row.Find("Background/Text").GetComponent<TMP_Text>();
             int visible = label.textInfo.characterInfo.Take(label.textInfo.characterCount).Count(glyph =>
                 glyph.isVisible && glyph.elementType == TMP_TextElementType.Sprite &&
                 glyph.topRight.y - glyph.bottomLeft.y > 10);
-            Debug.Log($"DINNER INPUT emoji rendered={visible}/7");
+            CheckEmojiLabel(label);
+            Debug.Log($"DINNER INPUT emoji rendered={visible}/10");
             while (true) yield return null;
+        }
+
+        static void CheckEmojiLabel(TMP_Text label)
+        {
+            label.ForceMeshUpdate();
+            var glyphs = label.textInfo.characterInfo.Take(label.textInfo.characterCount);
+            Require(!glyphs.Any(g => g.character == '\u25a1' || g.character == '\ufffd'), "emoji replacement glyph");
+            Require(glyphs.Count(g => g.isVisible) >= 3, "emoji visible");
+        }
+
+        static void CheckEmojiDraft(TMP_InputField input)
+        {
+            const string sample = "☕️ ❤️ 😊️";
+            var previous = input.text;
+            input.text = sample;
+            input.ForceLabelUpdate();
+            CheckEmojiLabel(input.textComponent);
+            var display = input.textComponent.textPreprocessor.PreprocessText(sample);
+            Require(display.Length == sample.Length && input.text == sample, "preserve emoji draft and caret offsets");
+            input.text = previous;
         }
 
         private void Click(string path)
@@ -505,6 +527,7 @@ namespace CannibalCafe.SpeedEating
                         Capture("emoji");
                         transform.Find(game + "ChatPanel/EmojiTray").GetChild(0).GetComponent<Button>().onClick.Invoke();
                         Require(input.text == "😊", "emoji in message");
+                        CheckEmojiDraft(input);
                         input.text = "I was thinking about the menu 😀 " + string.Concat(Enumerable.Repeat("Something sweet? ", 7));
                         Click(game + "ChatPanel/SendButton");
                         Require(messages.childCount == 3 && ((RectTransform)messages.GetChild(2)).rect.height > 155,
@@ -535,8 +558,9 @@ namespace CannibalCafe.SpeedEating
                             transform.Find(game + "ChatPanel/LikePanel/DislikeButton").gameObject.activeSelf != hadLike,
                             "resume selected vote");
                         input.text = "";
-                        table.Handle(other, guest.version, Intent.Message, 0, "Café? 😊 💜 🥐 🌹 🤔");
+                        table.Handle(other, guest.version, Intent.Message, 0, "Café? 😊 💜 🥐 🌹 🤔 ☕️ ❤️ 😊️");
                         yield return new WaitForSecondsRealtime(.32f);
+                        CheckEmojiLabel(messages.GetChild(messages.childCount - 1).Find("Background/Text").GetComponent<TMP_Text>());
                         Capture("more-emoji");
                     }
                     else

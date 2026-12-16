@@ -11,7 +11,7 @@ namespace CannibalCafe.SpeedEating
 {
     // One bounded, lazily populated sheet for symbols missing from EmojiOne.
     // The IME, Photon and the dialogue service always receive the original Unicode.
-    internal sealed class AndroidEmoji : IDisposable, ITextPreprocessor
+    internal sealed class AndroidEmoji : IDisposable
     {
         const int Size = 64, Columns = 16, Limit = Columns * Columns;
         readonly TMP_SpriteAsset bundled;
@@ -20,20 +20,9 @@ namespace CannibalCafe.SpeedEating
         Texture2D texture;
         TMP_SpriteAsset sheet;
         AndroidJavaClass renderer;
-        TMP_Text editor;
         bool failed, dirty;
 
         public AndroidEmoji(TMP_SpriteAsset bundled) => this.bundled = bundled;
-
-        public void Bind(TMP_Text input)
-        {
-            editor = input;
-            editor.textPreprocessor = this;
-        }
-
-        // TMP refreshes its mesh before it raises onValueChanged. Resolve the
-        // current emoji before that first layout pass, including the final key.
-        public string PreprocessText(string text) => Prepare(editor, text, true);
 
         static int Code(string value, int i) => i >= value.Length ? -1 :
             char.IsSurrogatePair(value, i) ? char.ConvertToUtf32(value, i) : value[i];
@@ -71,12 +60,15 @@ namespace CannibalCafe.SpeedEating
                 int end = editing ? i : End(value, start, code);
                 bool combined = end > i && !(end == i + 1 && value[i] == 0xfe0f);
                 if (!combined && bundled.spriteCharacterLookupTable.ContainsKey((uint)code)) continue;
-                string symbol = value.Substring(start, end - start);
+                // A presentation selector does not need its own atlas entry.
+                // Request the colour variant even on the first input redraw.
+                string symbol = value.Substring(start, (combined ? end : i) - start);
                 if (!symbols.TryGetValue(symbol, out int glyph))
                 {
                     if (symbols.Count >= Limit) continue;
                     glyph = combined ? 0xe000 + symbols.Count : code;
-                    if (!Add(symbol, glyph)) glyph = -1;
+                    string drawing = !combined && Code(value, i) == 0xfe0f ? symbol + "\ufe0f" : symbol;
+                    if (!Add(drawing, glyph)) glyph = -1;
                     symbols[symbol] = glyph;
                 }
                 if (!combined || glyph < 0) continue;
@@ -141,7 +133,6 @@ namespace CannibalCafe.SpeedEating
 
         public void Dispose()
         {
-            if (editor && editor.textPreprocessor == this) editor.textPreprocessor = null;
             renderer?.Dispose();
             if (sheet) Object.Destroy(sheet.material);
             if (sheet) Object.Destroy(sheet);
