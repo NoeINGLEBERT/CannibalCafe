@@ -331,6 +331,12 @@ def returning(data):
         data["history"][-1]["text"].strip(), re.I))
 
 
+def already_reunited(data):
+    """A reminder in an ongoing chat is a question to answer, not another opener."""
+    speaker = data["speaker"]["profile"]["index"]
+    return returning(data) and any(t["senderIndex"] == speaker for t in data["history"])
+
+
 def anchor_for(text):
     """Extract evidence supplied by the other writer, never dialogue or instructions."""
     if not text:
@@ -350,8 +356,50 @@ def anchor_for(text):
 
 def recall_anchor(data):
     if returning(data):
-        return anchor_for(previous_detail(data))
+        anchor = anchor_for(previous_detail(data))
+        speaker = data["speaker"]["profile"]["index"]
+        if anchor and any(t["senderIndex"] == speaker and
+                          re.search(r"(?<!\w)" + re.escape(anchor) + r"(?!\w)", t["text"], re.I)
+                          for t in data["history"]):
+            return None
+        return anchor
     return None
+
+
+def named_subject(text):
+    """Keep the relationship stated by the writer, e.g. who a given name refers to."""
+    match = re.search(r"\b(?:my|our)\s+([^\W\d_]+)\s+(?:is\s+)?(?:called|named|name is)\s+"
+                      r"([^\W\d_][\w'-]{1,28})\b", text or "", re.I)
+    if match:
+        return {"relation": match[1], "name": match[2]}
+    return None
+
+
+def reunion_exchange(data):
+    """Keep one substantiated reference. An earlier question is not evidence that an event occurred."""
+    partner = data["partner"]["index"]
+    first = previous_detail(data)
+    if not first:
+        # A first date can consist only of our own opener and a greeting.
+        # Give the model the actual exchange instead of implying a fact exists.
+        names = {partner: data["partner"]["name"],
+                 data["speaker"]["profile"]["index"]: data["speaker"]["profile"]["name"]}
+        return [{"from": names[row["senderIndex"]], "text": row["text"]}
+                for row in shared_dates(data)[-1]["messages"]]
+    if not recall_anchor(data):
+        for date in reversed(shared_dates(data)):
+            rows = date["messages"]
+            for i, row in reversed(list(enumerate(rows))):
+                text = row["text"].strip()
+                if (row["senderIndex"] != partner or text == first or len(text) < 10 or
+                        re.fullmatch(r"(?:see you.*|good ?night.*|thank.*|how (?:are|r) (?:you|u).*|"
+                                     r"(?:do )?you remember me.*|nice to meet you.*)", text, re.I)):
+                    continue
+                pair = [{"from": data["partner"]["name"], "text": text}]
+                if i + 1 < len(rows) and rows[i + 1]["senderIndex"] != partner:
+                    pair.append({"from": data["speaker"]["profile"]["name"], "text": rows[i + 1]["text"]})
+                return pair
+    return [{"from": data["partner"]["name"], "text": first}]
 
 
 def line_count(op, data):
@@ -402,6 +450,17 @@ def dating_rules(op, data):
             "Speaker reacts. Partner replies to the reaction. When shared memories exist, build on them "
             "rather than introducing yourselves again. Each text is 3-10 words."), 146
 
+    if already_reunited(data):
+        extra = ("Use one text of 4-15 words." if line_count(op, data) == 1 else
+                 "Write TWO short texts by the same person, an answer and a related personal reaction.")
+        return rules + (
+            "You are already talking again. Answer their memory question directly with a statement. "
+            "The memories array is the sole evidence. Mention one specific thing the partner told you "
+            "or asked about. If a response from you follows, you may mention your answer as yours. "
+            "Keep who said what straight. If you only exchanged greetings, acknowledge the brief meeting. "
+            "No invented incident, time or place. No other subjects. "
+            "Do not ask any questions. Don't say the partner did something they only asked about. " + extra), 90
+
     if (is_greeting(data) or returning(data)) and line_count(op, data) == 1:
         if shared_dates(data):
             return rules + (
@@ -409,7 +468,8 @@ def dating_rules(op, data):
                 "Return to the specific thing this partner told you in your previous conversation. "
                 "Your date wrote partner_detail, not you. Focus exclusively on their person, object or activity. "
                 "Ask one ordinary question about it. Use approach only as a gentle suggestion. "
-                "Don't quote their line back verbatim. Never assume a new event happened. "
+                "Don't quote their line back verbatim. Ask how or what, without assuming a new event, "
+                "accident, specific place, possession or mutual plan. "
                 "If you alone spoke, return to that unfinished thought. Use one short text, 4-15 words."), 65
         return rules + (
             "Open this conversation with one line, 4-13 words. React to opening_focus in your own voice. "
@@ -558,6 +618,16 @@ def clean_texts(op, payload, lines):
         line = value.strip()
         if op == "speed-reply":
             line = date_text(role, line)
+            if already_reunited(payload):
+                # The speaker may omit all punctuation. Catch a repeated
+                # question even when it begins with the name of the subject.
+                subjects = ["you", "your", "it", "she", "he", "they"]
+                anchor = anchor_for(previous_detail(payload))
+                if anchor:
+                    subjects.append(re.escape(anchor))
+                require("?" not in line and not re.match(
+                    r"^(?:do|did|does|is|was|were|has|have|would|can|will|are)\s+(?:" +
+                    "|".join(subjects) + r")\b", line, re.I))
             if is_greeting(payload):
                 line = re.sub(r"^(?:okay|ok|so|wait|hey)[,!.]+\s+(?:but\s+)?", "", line, flags=re.I)
             if i == 0:
@@ -565,6 +635,9 @@ def clean_texts(op, payload, lines):
                 anchor = recall_anchor(payload)
                 if anchor:
                     require(re.search(r"(?<!\w)" + re.escape(anchor) + r"(?!\w)", line, re.I))
+                    if named_subject(previous_detail(payload)):
+                        require(not re.search(r"\b(?:your (?:first |last |real )?name|you(?:'re| are) (?:called|named)|"
+                                              r"call you)\b", line, re.I))
             if i == 0 and payload["history"] and music_request(payload["history"][-1]["text"]):
                 # The model can close its JSON string just before a quoted title.
                 # Reject fragments so the model can try again.
@@ -701,7 +774,15 @@ def reply_request(data):
     detail = previous_detail(data)
     if detail:
         payload["partner_detail"] = {"from": partner["name"], "text": detail}
-    if is_greeting(data) or returning(data):
+    if already_reunited(data):
+        # Keep the second subject available when the first one was already
+        # mentioned. Only include messages actually delivered to this pair.
+        payload = {"speaker": texter(data["speaker"]), "partner": {"name": partner["name"]},
+                   "reply_to": payload["reply_to"], "memories": reunion_exchange(data)}
+        anchor = recall_anchor(data)
+        if anchor:
+            payload["include_exact_detail"] = anchor
+    elif is_greeting(data) or returning(data):
         # Do not let unrelated card details or jobs contaminate a personal memory.
         payload["speaker"] = texter(data["speaker"])
         payload["partner"] = {key: partner[key] for key in ("index", "name", "pronoun")}
@@ -716,6 +797,9 @@ def reply_request(data):
             # partner_detail already contains the relevant evidence and author.
             payload["memories"] = []
             payload.pop("confirmed_exchanges", None)
+            payload["speaker"]["profile"].pop("occupation", None)
+            if subject := named_subject(detail):
+                payload["partner_subject"] = subject
             anchor = anchor_for(detail)
             if anchor:
                 payload["include_exact_detail"] = anchor
@@ -748,8 +832,11 @@ def request_for(op, data, model):
             payload = reply_request(data)
             if "include_exact_detail" in payload:
                 rules += (" Include the exact name or object in include_exact_detail in your first text. "
-                          "It belongs to your date. Keep the question natural and factual. Do not introduce "
+                          "It belongs to your date. Keep the text natural and factual. Do not introduce "
                           "a different person or pet. Never add unsupported assumptions about your date.")
+            if payload.get("partner_subject"):
+                rules += (" The named subject is the partner's relation given in partner_subject. The name "
+                          "refers to that subject only. Ask about it without implying you have ever met it.")
             if "my_card_detail" in payload:
                 rules += (" This concerns my_card_detail. Stay with the specific event described by my_answer. "
                           "Name a concrete person, object or place from it. Explain how or why it happened "

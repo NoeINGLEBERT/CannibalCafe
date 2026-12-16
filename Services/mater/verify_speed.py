@@ -64,6 +64,20 @@ def check(base, variety=False):
         print("Shared detail", hits, "/", len(returns))
         if hits < 3 or any(s in intros for s in returns):
             raise VerificationError("Souvenir de la mauvaise personne ou présentation répétée.")
+        # If the character already opened on the shared detail, the next
+        # request for recognition should get an answer, not the same question.
+        dates[0]["messages"].extend([
+            {"senderIndex": 1, "text": "Any music you'd recommend?"},
+            {"senderIndex": 0, "text": "Janelle Monáe makes the whole day better."},
+        ])
+        for i, intro in enumerate(returns):
+            history = [{"senderIndex": 0, "text": intro}, {"senderIndex": 1, "text": "Do you remember me?"}]
+            count = i % 2 + 1
+            follow, _ = generate("speed-reply", {**same, "memories": dates, "history": history,
+                                                  "bubbles": count}, count)
+            if any("?" in s or s.casefold() == intro.casefold() for s in follow):
+                raise VerificationError("La demande de souvenir a répété l’ouverture.")
+        print("Reunion follow-ups", len(returns), "/", len(returns))
         return
 
     speaker["profile"]["answers"], _ = generate("speed-profile", {"speaker": speaker}, 3)

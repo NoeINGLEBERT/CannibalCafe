@@ -186,6 +186,8 @@ class SpeedEatingTests(unittest.TestCase):
             self.assertEqual(sent["memories"], [])
             self.assertEqual(sent["partner_detail"], {"from": "Alex 3", "text": "My cat is called Hazel."})
             self.assertEqual(sent["include_exact_detail"], "Hazel")
+            self.assertEqual(sent["partner_subject"], {"relation": "cat", "name": "Hazel"})
+            self.assertNotIn("occupation", sent["speaker"]["profile"])
             self.assertNotIn("opening_focus", sent)
             self.assertNotIn("confirmed_exchanges", sent)
             self.assertIn("reunion", request["messages"][0]["content"])
@@ -193,12 +195,48 @@ class SpeedEatingTests(unittest.TestCase):
                 read_output("speed-reply", self.reply, result(["do you like jazz?"]))
             with self.assertRaises(Invalid):
                 read_output("speed-reply", self.reply, result(["How is your terrier?"]))
+            with self.assertRaises(Invalid):
+                read_output("speed-reply", self.reply, result(["how did Hazel end up being your name?"]))
             self.assertEqual(read_output("speed-reply", self.reply, result(["How is Hazel?"]))["lines"], ["how is hazel?"])
         shared["messages"][1]["text"] = "I lost a red notebook on the train. Have you ever lost anything?"
         self.reply["history"] = [{"senderIndex": 3, "text": "Do you remember me?"}]
         payload = json.loads(request_for("speed-reply", self.reply, "local")["messages"][1]["content"])
         self.assertEqual(payload["include_exact_detail"], "notebook")
         self.assertEqual(payload["partner_detail"]["from"], "Alex 3")
+
+    def test_memory_question_after_reunion_is_not_a_second_opener(self):
+        self.reply["memories"].append({
+            "a": 3, "b": 2, "aName": "Alex 3", "bName": "Alex 2",
+            "messages": [{"senderIndex": 3, "text": "My cat is called Hazel."},
+                         {"senderIndex": 2, "text": "Mine spends the day sleeping"},
+                         {"senderIndex": 3, "text": "What music should I play?"},
+                         {"senderIndex": 2, "text": "I usually put on Janelle Monáe"}]})
+        self.reply["history"] = [{"senderIndex": 2, "text": "did hazel ever knock anything off the counter"},
+                                 {"senderIndex": 3, "text": "Do you remember me?"}]
+        for count in (1, 2):
+            self.reply["bubbles"] = count
+            request = request_for("speed-reply", self.reply, "local")
+            sent = json.loads(request["messages"][1]["content"])
+            self.assertNotIn("opening_focus", sent)
+            self.assertNotIn("include_exact_detail", sent)
+            self.assertNotIn("approach", sent)
+            self.assertNotIn("partner_detail", sent)
+            self.assertNotIn("split a tart", request["messages"][1]["content"])
+            self.assertEqual(sent["memories"][-1], {"from": "Alex 2", "text": "I usually put on Janelle Monáe"})
+            self.assertIn("Do not ask", request["messages"][0]["content"])
+            good = ["i suggested janelle monáe", "i'm still humming her song"][:count]
+            self.assertEqual(read_output("speed-reply", self.reply, result(good))["lines"], good)
+            for repeated in ("does hazel still knock things off counters?", "did you see your cat on the counter",
+                             "does hazel still knock things off counters"):
+                with self.assertRaises(Invalid):
+                    read_output("speed-reply", self.reply, result([repeated] + good[1:]))
+        self.reply["history"][0]["text"] = "hi there"
+        request = request_for("speed-reply", self.reply, "local")
+        self.assertEqual(json.loads(request["messages"][1]["content"])["include_exact_detail"], "Hazel")
+        self.reply["memories"][-1]["messages"] = [{"senderIndex": 3, "text": "Hi!"}]
+        request = request_for("speed-reply", self.reply, "local")
+        self.assertEqual(json.loads(request["messages"][1]["content"])["memories"],
+                         [{"from": "Alex 3", "text": "Hi!"}])
 
     def test_openers_have_a_choice_of_four_facts_and_random_sampling(self):
         from unittest.mock import patch
