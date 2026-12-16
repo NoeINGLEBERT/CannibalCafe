@@ -6,13 +6,15 @@ Sur l’accueil, saisis ton adresse puis appuie sur **Entrée** ou utilise le bo
 
 | Action | Windows | Android |
 | --- | --- | --- |
-| Confirmer l’adresse | Entrée ou Entrée du pavé numérique | Terminé ou bouton |
+| Confirmer l’adresse | Entrée ou Entrée du pavé numérique | Flèche du clavier (Aller) ou bouton du jeu |
 | Finir le pseudo à l’inscription | Entrée passe au mot de passe si le pseudo est valide | Terminé ferme le clavier |
 | Confirmer le mot de passe | Entrée ou bouton | Le bouton valide, Terminé conserve la saisie et ferme le clavier |
-| Envoyer un message | Entrée envoie et rend le focus à la saisie | Terminé ou flèche d’envoi |
+| Envoyer un message | Entrée envoie et rend le focus à la saisie | Touche d’envoi du clavier ou bouton du jeu |
 | Changer de champ | Tab et Maj+Tab | Toucher le champ |
 
 Un clic ailleurs ne soumet rien. Le texte indicatif disparaît dès la prise de focus. Le champ actif reçoit un contour rouge animé. Une erreur laisse le contour et un message explicite jusqu’à la correction. Sur Windows, Échap remonte d’une étape. En discussion, il permet de fermer un panneau ou de quitter la saisie en conservant le brouillon.
+
+Sur Android, **Retour** ferme d’abord le clavier sans valider l’adresse ni envoyer le message. Le texte saisi reste dans le champ. Une fois le clavier fermé, **Retour** depuis la connexion ou l’inscription revient à l’accueil, conserve l’adresse et efface le mot de passe.
 
 ## E-mail et session
 
