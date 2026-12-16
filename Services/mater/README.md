@@ -4,6 +4,8 @@ Le service `cannibalcafe-ai` écoute sur `127.0.0.1:17871`. Il construit les pro
 
 ## Installation privée
 
+Pour Speed Eating, `CANNIBALCAFE_SPEED_MODEL` permet de choisir un modèle déjà installé sans modifier celui de Fellowship. En l’absence de cette variable, les deux modes partagent le même modèle. Le serveur demande des réponses structurées, sans phase de réflexion, et conserve le modèle chargé pendant 25 minutes après utilisation.
+
 Sur Ubuntu 24.04, copie ce répertoire dans un dossier de préparation privé puis lance `sudo bash install.sh`. Le script installe la dépendance `python3-aiohttp`, le code dans `/opt/cannibalcafe` et l’unité du service de développement, puis active ce service.
 
 Pour un poste de développement, crée une paire de clés SSH dédiée. Place uniquement sa clé publique dans `dev.pub` à côté du script avant installation. Le compte `cannibalcafe-dev` peut transférer une connexion vers le port local du jeu. Depuis le poste, ouvre le tunnel et utilise la scène dans l’éditeur Unity.
@@ -38,6 +40,8 @@ sudo systemctl disable --now cannibalcafe-jury
 Pour rouvrir l’accès à l’URL déjà configurée, lance `sudo systemctl enable --now cannibalcafe-jury`.
 
 ## Vérification
+
+Pour Speed Eating, lance `python3 Services/mater/verify_speed.py` via le tunnel ou ajoute `--base-url https://sylvian.ddns.net/cannibalcafe` pour tester le chemin public depuis le poste de développement. Le script utilise des profils fictifs et mesure le délai de réponse avant la simulation de frappe. Le test public consomme une session et des générations du quota.
 
 Sur le poste de développement, ouvre le tunnel et exécute `python3 Services/mater/verify.py` depuis la racine du dépôt. Pour vérifier le parcours et chronométrer les réponses par l’API publique, utilise cette commande.
 

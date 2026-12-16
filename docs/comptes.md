@@ -2,6 +2,8 @@
 
 ## E-mail et session
 
+Dans chaque champ, le texte indicatif disparaît et le contour devient rouge pendant la saisie. **Entrée** ou **Terminé** ferme le clavier en conservant la valeur. Seuls les boutons de l’écran déclenchent la validation du formulaire. Le contour reste rouge quand une valeur a été refusée, jusqu’à sa modification.
+
 Le titre configuré dans `Assets/PlayFabSDK/Shared/Public/Resources/PlayFabSharedSettings.asset` doit autoriser l’inscription par e-mail, la connexion et la lecture du compte courant. Le mot de passe reste hors du stockage local. Les règles de complexité du prototype s’appliquent à l’inscription dans Unity. Les anciens comptes conservent leur mot de passe.
 
 PlayFab exige déjà un ticket de session pour [GetAccountInfo](https://learn.microsoft.com/en-us/rest/api/playfab/client/account-management/get-account-info?view=playfab-rest). L’application utilise donc une empreinte salée de la dernière adresse connectée sur cet appareil pour ouvrir le formulaire de connexion. Une autre adresse ouvre l’inscription. Si tu as déjà un compte, touche **Already registered? Log in**. Si PlayFab signale que l’adresse existe pendant l’inscription, l’application ouvre aussi la connexion.

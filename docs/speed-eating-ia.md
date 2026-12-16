@@ -6,9 +6,9 @@ Les joueurs reçoivent les fiches publiques. L’hôte garde en mémoire les deu
 
 ## Utiliser le modèle
 
-1. Mets à jour le [service Mater-IA](../Services/mater/README.md) avec les fichiers de cette branche. L’installation privée actualise le service de jeu. Si tu utilises l’accès public, actualise également le connecteur et la liste des routes Caddy avec la procédure dédiée.
-2. Dans l’éditeur, utilise le tunnel de développement sur `http://127.0.0.1:17871` ou lance Unity avec `CANNIBALCAFE_DEV_URL`. Pour un build mobile, définis `CANNIBALCAFE_RELAY_URL` avec une adresse HTTPS accessible depuis le téléphone **avant** d’ouvrir Unity et de compiler. Le processeur de build renseigne le composant `OpenRouterChat` de la scène.
-3. Crée un salon et surveille la progression du verre. Un avertissement `Speed Eating uses local lines` dans la console signale que le modèle n’a pas pu fournir une réponse exploitable. Un ancien serveur peut répondre HTTP 404 sur les trois nouvelles routes.
+1. Les trois routes de Speed Eating sont actives sur le [service Mater-IA](../Services/mater/README.md). Pour une nouvelle installation, mets à jour le service de jeu puis le connecteur public et la liste de routes Caddy.
+2. Dans l’éditeur, utilise le tunnel de développement sur `http://127.0.0.1:17871` ou lance Unity avec `CANNIBALCAFE_DEV_URL`. Pour un build standard, MainLobby intègre l’adresse HTTPS publique du projet. Si tu veux en changer ou tester le relais dans un build de développement, définis `CANNIBALCAFE_RELAY_URL` **avant** d’ouvrir Unity et de compiler.
+3. Crée un salon et surveille la progression du verre. Un avertissement `Speed Eating uses local lines` dans la console signale que le modèle n’a pas pu fournir une réponse exploitable.
 
 | Route POST | Fonction |
 | --- | --- |
@@ -16,9 +16,13 @@ Les joueurs reçoivent les fiches publiques. L’hôte garde en mémoire les deu
 | `/v1/speed-reply` | Ouvre un échange ou répond au joueur avec le temps restant et les souvenirs du personnage. |
 | `/v1/speed-date` | Simule quatre messages alternés entre deux personnages en arrière-plan. |
 
-Le relais conserve les quotas existants. Si le service est absent, saturé, hors quota ou renvoie des données invalides, le jeu emploie des répliques prédéfinies adaptées au personnage. Elles permettent de terminer la partie mais offrent un dialogue plus limité. Après une indisponibilité, le client attend 30 secondes avant de retenter le relais à la génération suivante.
+La fiche et les messages utilisent les mêmes habitudes d’écriture. Le relais demande des exemples concrets et évite les formules déjà employées dans les derniers messages. Un contrôle écarte les réponses dupliquées et les fiches qui recopient le sujet brut. Le jeu réessaie une fois si le serveur refuse une fiche générée. Les rencontres entre personnages simulés se préparent pendant la lecture du profil.
 
-Le contexte transmis au modèle contient jusqu’à 16 messages récents et 10 conversations pertinentes, avec au plus 6 extraits de 160 caractères par conversation. Pour un échange avec un joueur, seuls les souvenirs du personnage qui répond sont transmis. Le chronométrage reprend l’équation 1 de Jones et Bergen, avec un délai de lecture, de réflexion et de frappe. Le temps de calcul du modèle est déduit de l’attente.
+Le relais conserve les quotas existants. Si le service est absent, saturé, hors quota ou renvoie des données invalides, des répliques locales adaptées au personnage permettent de terminer la partie. Elles offrent un dialogue plus limité. En cas d’indisponibilité, une requête de chat déclenche une temporisation de 6 secondes, les autres opérations de 30 secondes.
+
+Le contexte transmis au modèle contient jusqu’à 16 messages récents et 10 conversations pertinentes, avec au plus 6 extraits de 160 caractères par conversation. Pour un échange avec un joueur, seuls les souvenirs du personnage qui répond sont transmis. Le chronométrage adapte l’équation 1 de Jones et Bergen à des échanges de 60 s. Une courte pause regroupe les messages envoyés en rafale, puis le texte précédent et la longueur de la réponse modulent le délai de lecture et de frappe. Le temps de calcul s’inscrit dans cette attente. Si un nouveau message arrive pendant la rédaction, le personnage reprend sa réponse en tenant compte de la suite.
+
+Entre humains, l’indicateur de frappe provient d’un signal temporaire envoyé à l’autre siège. Le brouillon reste sur le téléphone. Pour les personnages simulés, le signal commence après la lecture et s’arrête à l’envoi ou à l’abandon du brouillon.
 
 ## Vérification hors connexion
 
