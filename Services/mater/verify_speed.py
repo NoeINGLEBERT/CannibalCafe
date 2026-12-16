@@ -66,6 +66,29 @@ def check(base, variety=False):
         print("Shared detail", hits, "/", len(returns))
         if hits < 3 or any(s in intros for s in returns):
             raise VerificationError("Souvenir de la mauvaise personne ou présentation répétée.")
+        asked = [{"senderIndex": 1, "text": "Do you remember me?"}]
+        for _ in range(4):
+            opening, _ = generate("speed-reply", {**same, "memories": dates, "history": asked}, 1)
+            if "?" in opening[0] or not re.search(r"\bhazel\b", opening[0], re.I):
+                raise VerificationError("La demande de reconnaissance en début de rencontre est restée sans réponse.")
+        print("Player-led reunions", 4, "/", 4)
+
+        # Feed the actual generated replies back to the character. A secondary
+        # texting habit should not become an automatic closing signature.
+        with_tags = {**speaker, "secondary": "Adds hashtags to end messages"}
+        history = []
+        tags = 0
+        for text, count in (("I play the cello on Thursday nights. What do you play?", 1),
+                            ("What kind of music do you listen to?", 2), ("Do you like concerts?", 1)):
+            history.append({"senderIndex": 1, "text": text})
+            lines, _ = generate("speed-reply", {**same, "speaker": with_tags,
+                                                "history": history, "bubbles": count}, count)
+            tags += sum(bool(re.search(r"(?<!\S)#\w+[.!?,]*$", s)) for s in lines)
+            history.extend({"senderIndex": 0, "text": line} for line in lines)
+        print("Closing hashtags", tags, "/", 4)
+        if tags > 1:
+            raise VerificationError("L’habitude d’écriture devient une signature systématique.")
+
         # If the character already opened on the shared detail, the next
         # request for recognition should get an answer, not the same question.
         dates[0]["messages"].extend([

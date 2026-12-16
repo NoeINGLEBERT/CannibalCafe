@@ -292,7 +292,25 @@ class SpeedEatingTests(unittest.TestCase):
         self.reply["history"] = [{"senderIndex": 3, "text": "Do you remember me?"}]
         payload = json.loads(request_for("speed-reply", self.reply, "local")["messages"][1]["content"])
         self.assertEqual(payload["include_exact_detail"], "notebook")
-        self.assertEqual(payload["partner_detail"]["from"], "Alex 3")
+        self.assertEqual(payload["memories"][0]["from"], "Alex 3")
+        self.assertEqual(payload["memories"][0]["written_by"], "my_date")
+
+    def test_player_opening_with_a_memory_question_gets_an_answer(self):
+        self.reply["memories"].append({
+            "a": 3, "b": 2, "aName": "Alex 3", "bName": "Alex 2",
+            "messages": [{"senderIndex": 3, "text": "My cat is called Hazel."}]})
+        self.reply["history"] = [{"senderIndex": 3, "text": "Hey, do you remember me?"}]
+        request = request_for("speed-reply", self.reply, "local")
+        body = json.loads(request["messages"][1]["content"])
+        self.assertEqual(body["include_exact_detail"], "Hazel")
+        self.assertEqual(body["memories"][0]["text"], "My cat is called Hazel.")
+        self.assertNotIn("approach", body)
+        self.assertIn("Do not ask", request["messages"][0]["content"])
+        with self.assertRaises(Invalid):
+            read_output("speed-reply", self.reply, result(["Still feeding Hazel by hand?"]))
+        read_output("speed-reply", self.reply, result(["you told me about your cat hazel"]))
+        self.reply["history"] = [{"senderIndex": 3, "text": "round two!"}]
+        self.assertIn("approach", json.loads(request_for("speed-reply", self.reply, "local")["messages"][1]["content"]))
 
     def test_memory_question_after_reunion_is_not_a_second_opener(self):
         self.reply["memories"].append({
@@ -378,6 +396,55 @@ class SpeedEatingTests(unittest.TestCase):
         self.reply["history"][-1]["text"] = "Do you have any pets?"
         sent = json.loads(request_for("speed-reply", self.reply, "local")["messages"][1]["content"])
         self.assertNotIn("my_card_detail", sent)
+
+    def test_new_question_is_not_about_a_word_in_the_players_own_story(self):
+        self.reply["history"] = [{"senderIndex": 2, "text": "How did that go?"},
+                                 {"senderIndex": 3, "text": "I make croissants on Thursday nights. What do you play?"}]
+        before = copy.deepcopy(self.reply)
+        body = json.loads(request_for("speed-reply", self.reply, "local")["messages"][1]["content"])
+        self.assertNotIn("my_card_detail", body)
+        self.assertEqual([m["from"] for m in body["history"]], ["me", "my_date"])
+        self.assertEqual(body["reply_to"], self.reply["history"][-1]["text"])
+        self.assertEqual(self.reply, before)
+        self.reply["history"][-1]["text"] = "I bake too. What happened to your croissants?"
+        body = json.loads(request_for("speed-reply", self.reply, "local")["messages"][1]["content"])
+        self.assertEqual(body["my_card_detail"]["my_answer"], "my croissants")
+        self.reply["history"][-1]["text"] = "Your piano nights sound fun. How did you start?"
+        body = json.loads(request_for("speed-reply", self.reply, "local")["messages"][1]["content"])
+        self.assertEqual(body["my_card_detail"]["my_answer"], "late nights at the piano")
+
+    def test_secondary_habit_is_optional_and_counts_exchanges_not_bubbles(self):
+        self.speaker["secondary"] = "Adds hashtags to end messages"
+
+        def style():
+            body = json.loads(request_for("speed-reply", self.reply, "local")["messages"][1]["content"])
+            self.assertEqual(body["speaker"]["primary"], self.speaker["primary"])
+            return body["speaker"].get("secondary")
+
+        self.assertIsNone(style())
+        self.reply["history"].extend([{"senderIndex": 2, "text": "Still awake?"},
+                                      {"senderIndex": 3, "text": "Yes! Are you tired?"}])
+        self.assertIsNone(style())
+        self.reply["history"].extend([{"senderIndex": 2, "text": "Not yet"},
+                                      {"senderIndex": 2, "text": "Still at work"},
+                                      {"senderIndex": 3, "text": "Long day?"}])
+        self.assertEqual(style(), self.speaker["secondary"])
+        self.reply["history"].extend([{"senderIndex": 2, "text": "A little"},
+                                      {"senderIndex": 3, "text": "Need a break?"}])
+        self.assertIsNone(style())
+
+    def test_hashtag_signatures_are_not_repeated_or_confused_with_the_other_person(self):
+        self.reply["history"] = [{"senderIndex": 3, "text": "Back already? #fast"}]
+        self.reply["bubbles"] = 2
+        read_output("speed-reply", self.reply, result(["yes #home", "forgot my keys"]))
+        with self.assertRaises(Invalid):
+            read_output("speed-reply", self.reply, result(["yes #home", "oops #again"]))
+        self.reply["history"].extend([{"senderIndex": 2, "text": "yes #home"},
+                                      {"senderIndex": 3, "text": "working on anything?"}])
+        for line in ("a new song #jazz!", "(checking)"):
+            with self.assertRaises(Invalid):
+                read_output("speed-reply", self.reply, result([line, "more later"]))
+        read_output("speed-reply", self.reply, result(["a tune in F#", "take #42"]))
 
     def test_incomplete_card_needs_a_new_generation(self):
         self.speaker["profile"]["prompts"][2] = "The best nights are when"

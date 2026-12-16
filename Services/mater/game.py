@@ -382,10 +382,13 @@ def returning(data):
         data["history"][-1]["text"].strip(), re.I))
 
 
-def already_reunited(data):
-    """A reminder in an ongoing chat is a question to answer, not another opener."""
-    speaker = data["speaker"]["profile"]["index"]
-    return returning(data) and any(t["senderIndex"] == speaker for t in data["history"])
+def memory_question(data):
+    """A direct question calls for evidence even when the player opens the reunion."""
+    if not data["history"] or not returning(data):
+        return False
+    latest = data["history"][-1]
+    return latest["senderIndex"] == data["partner"]["index"] and bool(
+        re.search(r"\b(?:remember|what did we talk about)\b", latest["text"], re.I))
 
 
 def anchor_for(text):
@@ -554,13 +557,13 @@ def dating_rules(op, data):
             "Speaker reacts. Partner replies to the reaction. When shared memories exist, build on them "
             "rather than introducing yourselves again. Each text is 3-10 words."), 146
 
-    if already_reunited(data):
+    if memory_question(data):
         extra = ("Use one text of 4-15 words." if line_count(op, data) == 1 else
                  "Write TWO short texts by the same person, an answer and a related personal reaction.")
         context = ("Your date asked for a music suggestion. You supplied the pick. Refer to your recommendation "
                    "as your own, never theirs. " if recommended_by_speaker(reunion_exchange(data)) else "")
         return rules + (
-            "You are already talking again. Answer their memory question directly with a statement. "
+            "Answer their memory question directly with a statement. "
             "The memories array is the sole evidence. You wrote the entries marked me. The person you are "
             "addressing wrote the entries marked my_date. Mention one specific thing the partner told you "
             "or asked about. If a response from you follows, you may mention your answer as yours. "
@@ -599,9 +602,13 @@ def dating_rules(op, data):
         else:
             rules += ("Begin with the name of a real artist or track in plain text without quotation marks, "
                       "then say why you like it. A mood or genre alone is too vague. "
+                      "For a general music suggestion name just the artist or band. "
+                      "Only include a title if they specifically asked for a song, album or track. "
                       "If previous_picks is present, choose a DIFFERENT artist or band this time. ")
     rules += (
-        "Answer the latest message directly, including any question or correction. "
+        "Answer the latest message from my_date in the FIRST text. Focus on reply_to if the topic changed. "
+        "If asked for a favourite, name it. You have a life beyond your job and profile. "
+        "Use an ordinary personal detail when it fits. No stage directions or placeholders. "
         "Consider consecutive texts together. Resolve a short yes or tell me from your last message. "
         "If asked about a story, go beyond the teaser. Add a plausible cause, outcome or sensory detail. "
         "Keep track of recent facts and corrections. Lost items are unavailable until their owner finds them. "
@@ -618,6 +625,7 @@ def dating_rules(op, data):
 
 
 FILLER = re.compile(r"(?<!\w)(?:ngl|fr fr|tbh|lol|lmao|imo|omg|idk|haha+|bruh|lowkey)(?!\w)", re.I)
+SIGNATURE_TAG = re.compile(r"(?<!\S)#[^\W\d_]\w*[.!?,]*$")
 
 
 def relevant_dates(data):
@@ -736,8 +744,13 @@ def clean_texts(op, payload, lines):
         require("**" not in line and "___" not in line)
         if op == "speed-reply":
             line = date_text(role, line)
+            # A role's optional habit can otherwise turn into a signature on
+            # every text, including both halves of a single response.
+            require(not re.fullmatch(r"\(\s*\w+\s*\)[.!?]*", line))
+            if SIGNATURE_TAG.search(line):
+                require(not any(SIGNATURE_TAG.search(text) for text in earlier))
             validate_possession(payload, line)
-            if already_reunited(payload):
+            if memory_question(payload):
                 # The speaker may omit all punctuation. Catch a repeated
                 # question even when it begins with the name of the subject.
                 subjects = ["you", "your", "it", "she", "he", "they"]
@@ -872,18 +885,27 @@ def card_reference(data):
     def keywords(value):
         common = {"your", "what", "about", "when", "with", "have", "that", "there", "they", "tell",
                   "this", "from", "first", "weekend", "really", "were", "after", "where", "would",
-                  "love", "work", "which", "their", "today", "looking", "someone", "always"}
-        return {word.rstrip("s") for word in re.findall(r"\b\w{4,}\b", value.casefold()) if word not in common}
+                  "love", "work", "which", "their", "today", "looking", "someone", "always",
+                  "night", "time", "last", "every", "ever", "anything", "favourite", "favorite"}
+        return {word.rstrip("s") for word in re.findall(r"\b\w{4,}\b", value.casefold())
+                if word not in common and word.rstrip("s") not in common}
 
     speaker = data["speaker"]
     card = speaker["profile"]
     direct = re.search(r"\b(?:your story|the story|your profile|on your card|your anecdote)\b", question)
+    # A player can share something of their own and then ask a new question.
+    # A word in that preamble is not a request for a story from our card.
+    clauses = re.split(r"(?<=[.!?])\s+", question.strip())
+    if (len(clauses) > 1 and not direct and re.match(r"^(?:i|my|we|our)\b", clauses[0])
+            and not re.search(r"\byou(?:r|rs)?\b", clauses[0])):
+        question = clauses[-1]
+    asked = keywords(question)
     scores = []
     for i, heading in enumerate(card["prompts"]):
         terms = keywords(card["answers"][i])
         if heading in HOOKS:
             terms.update(keywords(speaker["subjects"][i]))
-        scores.append(len(terms & keywords(question)) + (1 if direct and heading in HOOKS else 0))
+        scores.append(len(terms & asked) + (1 if direct and heading in HOOKS else 0))
     if not max(scores):
         return None
     index = scores.index(max(scores))
@@ -905,8 +927,10 @@ def reply_request(data):
     other = relevant_dates(data) if data["history"] else []
     # The card is authoritative once generated. Raw preferences and topics
     # would compete with what the player can actually see.
+    history = [{"from": "me" if m["senderIndex"] == own["index"] else "my_date", "text": m["text"]}
+               for m in data["history"]]
     payload = {"speaker": {**texter(data["speaker"]), "profile": own}, "partner": partner,
-               "secondsLeft": data["secondsLeft"], "history": data["history"],
+               "secondsLeft": data["secondsLeft"], "history": history,
                "memories": past[-2:]}
     if data["history"]:
         payload["reply_to"] = data["history"][-1]["text"]
@@ -917,7 +941,7 @@ def reply_request(data):
     detail = previous_detail(data)
     if detail:
         payload["partner_detail"] = {"from": partner["name"], "text": detail}
-    if already_reunited(data):
+    if memory_question(data):
         # Keep the second subject available when the first one was already
         # mentioned. Only include messages actually delivered to this pair.
         payload = {"speaker": texter(data["speaker"]), "partner": {"name": partner["name"]},
@@ -962,10 +986,15 @@ def reply_request(data):
         if earlier := previous_answer(data):
             payload = {"speaker": texter(data["speaker"]),
                        "partner": {key: partner[key] for key in ("index", "name", "pronoun")},
-                       "history": [{"from": "me" if m["senderIndex"] == own["index"] else "my_date",
-                                    "text": m["text"]} for m in data["history"]],
+                       "history": history,
                        "memories": [], "my_previous_answer": earlier,
                        "reply_to": payload["reply_to"], "secondsLeft": data["secondsLeft"]}
+    # Count completed exchanges, not individual bubbles. Suggest the secondary
+    # habit on one follow-up only, leaving the primary voice on every turn.
+    replies = sum(a["from"] == "my_date" and b["from"] == "me" for a, b in zip(history, history[1:]))
+    if replies != 1 or returning(data) or any(
+            m["from"] == "me" and SIGNATURE_TAG.search(m["text"]) for m in history):
+        payload["speaker"].pop("secondary", None)
     return payload
 
 
