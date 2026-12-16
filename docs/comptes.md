@@ -1,20 +1,29 @@
 # Comptes dans MainLobby
 
-## E-mail et session
+## Clavier et formulaires
 
-Dans chaque champ, le texte indicatif disparaît et le contour devient rouge pendant la saisie. **Entrée** ou **Terminé** ferme le clavier en conservant la valeur. Seuls les boutons de l’écran déclenchent la validation du formulaire. Le contour reste rouge quand une valeur a été refusée, jusqu’à sa modification.
+Sur l’accueil, saisis ton adresse puis appuie sur **Entrée** ou utilise le bouton principal. Quand Google n’est pas configuré, les deux choix sont **Log in with e-mail** et **Create an account**. Sur les deux écrans suivants, l’adresse reste affichée. Un lien permet de basculer entre inscription et connexion. **Change e-mail address** revient à l’accueil et efface les mots de passe.
+
+| Action | Windows | Android |
+| --- | --- | --- |
+| Confirmer l’adresse | Entrée ou Entrée du pavé numérique | Terminé ou bouton |
+| Finir le pseudo à l’inscription | Entrée passe au mot de passe si le pseudo est valide | Terminé ferme le clavier |
+| Confirmer le mot de passe | Entrée ou bouton | Le bouton valide, Terminé conserve la saisie et ferme le clavier |
+| Envoyer un message | Entrée envoie et rend le focus à la saisie | Terminé ou flèche d’envoi |
+| Changer de champ | Tab et Maj+Tab | Toucher le champ |
+
+Un clic ailleurs ne soumet rien. Le texte indicatif disparaît dès la prise de focus. Le champ actif reçoit un contour rouge animé. Une erreur laisse le contour et un message explicite jusqu’à la correction. Sur Windows, Échap remonte d’une étape. En discussion, il permet de fermer un panneau ou de quitter la saisie en conservant le brouillon.
+
+## E-mail et session
 
 Le titre configuré dans `Assets/PlayFabSDK/Shared/Public/Resources/PlayFabSharedSettings.asset` doit autoriser l’inscription par e-mail, la connexion et la lecture du compte courant. Le mot de passe reste hors du stockage local. Les règles de complexité du prototype s’appliquent à l’inscription dans Unity. Les anciens comptes conservent leur mot de passe.
 
-PlayFab exige déjà un ticket de session pour [GetAccountInfo](https://learn.microsoft.com/en-us/rest/api/playfab/client/account-management/get-account-info?view=playfab-rest). L’application utilise donc une empreinte salée de la dernière adresse connectée sur cet appareil pour ouvrir le formulaire de connexion. Une autre adresse ouvre l’inscription. Si tu as déjà un compte, touche **Already registered? Log in**. Si PlayFab signale que l’adresse existe pendant l’inscription, l’application ouvre aussi la connexion.
+Lorsque Google est configuré, l’accueil regroupe l’accès par e-mail sous **Continue with e-mail address**. PlayFab exige déjà un ticket de session pour [GetAccountInfo](https://learn.microsoft.com/en-us/rest/api/playfab/client/account-management/get-account-info?view=playfab-rest). L’application utilise donc une empreinte salée de la dernière adresse connectée sur cet appareil pour ouvrir le formulaire de connexion. Une autre adresse ouvre l’inscription. Si tu as déjà un compte, touche **Already registered? Log in**. Si PlayFab signale que l’adresse existe pendant l’inscription, l’application ouvre aussi la connexion.
 
 Au redémarrage, PlayFab vérifie le ticket avant d’ouvrir le menu. Le ticket est protégé par Android Keystore et AES-GCM, le trousseau iOS ou DPAPI sous Windows. Sur les autres plateformes, ou si le ticket a expiré, reconnecte-toi. **Profile → Log out** efface le ticket local et la session en mémoire. L’empreinte reste disponible pour orienter le prochain accès.
 
-## Activer Google sur mobile
+## Google
 
-Les identifiants OAuth sont absents du dépôt. Sans configuration ou dans l’éditeur, le bouton Google indique que la connexion par e-mail reste disponible.
+Le [guide de configuration pour Noestein](google-noestein.md) décrit les clients OAuth, les connexions OpenID PlayFab, les empreintes Android et les essais à réaliser. Pour Windows, le [modèle de configuration publique](CannibalCafe.Google.json.example) permet d’activer un lecteur déjà compilé. Pour Android, renseigne [GoogleSignIn.json](../Assets/Resources/GoogleSignIn.json) et recompile. Sans configuration valide, l’e-mail reste disponible et le bouton Google reste masqué.
 
-1. Crée un client OAuth Web et les clients mobiles du même projet Google Cloud. Pour [Android Credential Manager](https://developer.android.com/identity/sign-in/credential-manager-siwg-implementation), associe le nom de package et l’empreinte de signature de chaque build. Pour [Google Sign-In sur iOS](https://developers.google.com/identity/sign-in/ios/start-integrating), associe le bundle ID et inscris le client iOS inversé dans les schémas d’URL de l’application.
-2. Configure dans PlayFab une [connexion OpenID Connect](https://learn.microsoft.com/en-us/rest/api/playfab/client/authentication/login-with-openid-connect?view=playfab-rest) avec l’émetteur Google `https://accounts.google.com` et le client Web comme audience. Renseigne seulement `webClientId`, `iosClientId` et le nom de la connexion `connectionId` dans [GoogleSignIn.json](../Assets/Resources/GoogleSignIn.json). Garde les secrets hors du projet Unity.
-3. Vérifie la résolution de [ces dépendances](../Assets/Editor/AccountDependencies.xml) avec External Dependency Manager. Utilise **Android Resolver → Force Resolve** pour Android et l’espace de travail CocoaPods pour iOS.
-4. Sur appareil, teste une annulation, une connexion, le redémarrage puis la déconnexion. Google peut créer un compte PlayFab distinct du compte e-mail. Aucune fusion automatique des deux identités n’est effectuée.
+Vérifie la résolution de [ces dépendances](../Assets/Editor/AccountDependencies.xml) avec External Dependency Manager. Utilise **Android Resolver → Force Resolve** pour Android. Pour un futur portage [Google Sign-In sur iOS](https://developers.google.com/identity/sign-in/ios/start-integrating), associe le bundle ID, complète `iosClientId`, inscris le client iOS inversé dans les schémas d’URL de l’application et utilise l’espace de travail CocoaPods.

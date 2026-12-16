@@ -1,6 +1,7 @@
 using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
+using UnityEngine.InputSystem;
 using UnityEngine.UI;
 
 namespace CannibalCafe.SpeedEating
@@ -8,17 +9,22 @@ namespace CannibalCafe.SpeedEating
     internal sealed class CafeField : MonoBehaviour
     {
         TMP_InputField field;
-        Outline border;
-        bool dismiss, active;
+        CafeContour contour;
+        Outline fallback;
+        bool dismiss, active, confirm;
         float visibility;
         internal bool Invalid { get; set; }
+        internal System.Action Confirmed { get; set; }
+        internal static int ImeHeight { get; private set; }
 #if UNITY_ANDROID && !UNITY_EDITOR
         TouchScreenKeyboard keyboard;
-        bool isChat;
+        AndroidJavaObject editor;
+        bool isChat, hasAction, submitted;
+        int position;
         string previous;
 #endif
 
-        internal void Bind(TMP_InputField input, bool account)
+        internal void Bind(TMP_InputField input, bool account, bool advance = false)
         {
             field = input;
             // Route the whole input, including its initial placeholder, to the same
@@ -26,29 +32,39 @@ namespace CannibalCafe.SpeedEating
             field.textComponent.raycastTarget = false;
             if (field.placeholder) field.placeholder.raycastTarget = false;
             field.image.raycastTarget = true;
-            border = field.gameObject.AddComponent<Outline>();
-            border.effectDistance = new Vector2(3.5f, -3.5f);
-            border.effectColor = DinnerUI.Red;
-            border.enabled = false;
+            contour = CafeContour.Attach(field.image, field.GetComponentInParent<CafeLobby>(true).Surface);
+            if (!contour)
+            {
+                fallback = field.gameObject.AddComponent<Outline>();
+                fallback.effectDistance = new Vector2(3, -3);
+                fallback.effectColor = DinnerUI.Red;
+                fallback.enabled = false;
+            }
             field.customCaretColor = true;
             field.caretColor = DinnerUI.Cream;
             field.caretWidth = 3;
             field.selectionColor = new Color(.86f, .14f, .24f, .55f);
-            if (account)
+            field.restoreOriginalTextOnEscape = false;
+            // EndEdit also fires on Tab, a click or loss of focus. Only a genuine
+            // Submit can advance a form. A phone's Done may proceed from the
+            // welcome screen but never signs in or registers an account by itself.
+            field.onSubmit.AddListener(_ =>
             {
-                // Both Done on Android and Return on desktop can emit submit. Never
-                // run a form action here, and release selection outside TMP callbacks.
-                field.onSubmit.AddListener(_ => dismiss = true);
-                field.onEndEdit.AddListener(_ => dismiss = true);
-            }
+                dismiss = true;
+#if UNITY_ANDROID && !UNITY_EDITOR
+                if (!submitted) return;
+#endif
+                if (advance || !account || !Application.isMobilePlatform) confirm = true;
+            });
+            field.onEndEdit.AddListener(_ => dismiss = true);
             field.onSelect.AddListener(_ => SetActive(true));
             field.onDeselect.AddListener(_ => SetActive(false));
 #if UNITY_ANDROID && !UNITY_EDITOR
-            // With a real or emulated hardware keyboard TMP can skip opening the
-            // IME, then end editing on the very next frame because it has no IME.
-            // Own that keyboard explicitly when Android advertises in-place editing.
             isChat = !account;
+            hasAction = isChat || advance;
             field.shouldHideMobileInput = true;
+            field.shouldHideSoftKeyboard = true;
+            if (hasAction) field.onFocusSelectAll = false;
             field.onSelect.AddListener(_ => OpenKeyboard());
             field.onDeselect.AddListener(_ => CloseKeyboard());
             field.onEndEdit.AddListener(_ => CloseKeyboard());
@@ -58,9 +74,25 @@ namespace CannibalCafe.SpeedEating
 #if UNITY_ANDROID && !UNITY_EDITOR
         void OpenKeyboard()
         {
-            if (keyboard != null || !TouchScreenKeyboard.isSupported) return;
-            field.shouldHideSoftKeyboard = TouchScreenKeyboard.isInPlaceEditingAllowed;
-            if (!field.shouldHideSoftKeyboard) return;
+            if (keyboard != null || editor != null || !TouchScreenKeyboard.isSupported) return;
+            if (hasAction)
+            {
+                try
+                {
+                    editor = new AndroidJavaObject("com.blackstarstudio.cannibalcafe.CafeEditor",
+                        field.text, isChat ? field.characterLimit : 254, isChat);
+                    position = field.stringPosition = field.text.Length;
+                    return;
+                }
+                catch (AndroidJavaException) { Debug.LogWarning("Using the standard Android keyboard."); }
+            }
+            OpenStandard();
+        }
+
+        void OpenStandard()
+        {
+            // Username and password remain on Unity's normal secure input path.
+            // On this path closing the keyboard never submits a form or a chat.
             TouchScreenKeyboard.hideInput = true;
             previous = field.text;
             keyboard = TouchScreenKeyboard.Open(previous, field.keyboardType, isChat, false,
@@ -69,6 +101,13 @@ namespace CannibalCafe.SpeedEating
 
         void CloseKeyboard()
         {
+            if (editor != null)
+            {
+                editor.Call("close");
+                editor.Dispose();
+                editor = null;
+                ImeHeight = 0;
+            }
             if (keyboard == null) return;
             keyboard.active = false;
             keyboard = null;
@@ -77,6 +116,41 @@ namespace CannibalCafe.SpeedEating
 
         void ReadKeyboard()
         {
+            if (editor != null)
+            {
+                using var state = editor.Call<AndroidJavaObject>("read");
+                if (state == null)
+                {
+                    if (field.isFocused && position != field.stringPosition)
+                    {
+                        position = field.stringPosition;
+                        editor.Call("select", position);
+                    }
+                    return;
+                }
+                int result = state.Get<int>("result");
+                if (result < 0)
+                {
+                    CloseKeyboard();
+                    OpenStandard();
+                    return;
+                }
+                ImeHeight = state.Get<int>("height");
+                string text = state.Get<string>("text") ?? "";
+                text = text.Replace('\r', ' ').Replace('\n', ' ');
+                if (text != field.text) field.text = text;
+                position = field.stringPosition = Mathf.Clamp(state.Get<int>("position"), 0, field.text.Length);
+                if (result == 0) return;
+                CloseKeyboard();
+                dismiss = true;
+                if (result == 1)
+                {
+                    submitted = true;
+                    field.onSubmit.Invoke(field.text);
+                    submitted = false;
+                }
+                return;
+            }
             if (keyboard == null) return;
             var status = keyboard.status;
             var value = keyboard.text ?? "";
@@ -90,12 +164,20 @@ namespace CannibalCafe.SpeedEating
             if (status == TouchScreenKeyboard.Status.Visible) return;
             CloseKeyboard();
             dismiss = true;
-            if (isChat && status == TouchScreenKeyboard.Status.Done) field.onSubmit.Invoke(field.text);
+        }
+
+        void OnApplicationPause(bool paused)
+        {
+            if (!paused || (keyboard == null && editor == null)) return;
+            CloseKeyboard();
+            confirm = false;
+            dismiss = true;
         }
 #endif
 
         void SetActive(bool focused)
         {
+            if (focused && !confirm) dismiss = false;
             if (focused && !active) CafeMotion.Sound(Cue.Tap, .55f);
             active = focused;
             // TMP itself toggles Graphic.enabled every time the string changes.
@@ -107,6 +189,12 @@ namespace CannibalCafe.SpeedEating
 #if UNITY_ANDROID && !UNITY_EDITOR
             ReadKeyboard();
 #endif
+            // Some keyboards do not map the numeric Enter key to UI/Submit.
+            // If TMP already processed the key it will have closed the editor.
+            if (CafeNavigation.Desktop && field.isFocused && !confirm && !dismiss &&
+                Keyboard.current is Keyboard keys && keys.numpadEnterKey.wasPressedThisFrame &&
+                !keys.imeSelected.isPressed)
+                confirm = dismiss = true;
             if (dismiss)
             {
                 dismiss = false;
@@ -115,15 +203,22 @@ namespace CannibalCafe.SpeedEating
                 if (events && events.currentSelectedGameObject == gameObject && !events.alreadySelecting)
                     events.SetSelectedGameObject(null);
             }
+            if (confirm)
+            {
+                // TMP can send two submit signals in the same frame. Wait for
+                // deselection before moving to the next page or re-focusing.
+                confirm = false;
+                if (field.IsInteractable() && isActiveAndEnabled) Confirmed?.Invoke();
+                if (!isActiveAndEnabled) return;
+            }
             bool focused = field.isFocused;
             if (active != focused) SetActive(focused);
             float target = active || Invalid ? 1 : 0;
             if (Mathf.Approximately(visibility, target)) return;
-            visibility = Mathf.MoveTowards(visibility, target, 11 * Time.unscaledDeltaTime);
-            var tint = DinnerUI.Red;
-            tint.a = visibility;
-            border.effectColor = tint;
-            border.enabled = visibility > 0;
+            visibility = CafeMotion.Reduced ? target : Mathf.MoveTowards(visibility, target,
+                (target > 0 ? 4.2f : 6.5f) * Time.unscaledDeltaTime);
+            if (contour) contour.Focus = visibility;
+            else if (fallback) fallback.enabled = visibility > 0;
         }
 
         void OnDisable()
@@ -132,9 +227,10 @@ namespace CannibalCafe.SpeedEating
 #if UNITY_ANDROID && !UNITY_EDITOR
             CloseKeyboard();
 #endif
-            dismiss = active = false;
+            dismiss = active = confirm = false;
             visibility = 0;
-            if (border) border.enabled = false;
+            if (contour) contour.Focus = 0;
+            if (fallback) fallback.enabled = false;
             if (field.placeholder) field.placeholder.gameObject.SetActive(true);
         }
     }

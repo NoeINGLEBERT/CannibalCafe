@@ -1,4 +1,6 @@
 {
+  "desktopClientId": "",
+  "desktopConnectionId": "google-windows",
   "webClientId": "",
   "iosClientId": "",
   "connectionId": "google"

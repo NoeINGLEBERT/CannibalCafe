@@ -7,6 +7,8 @@ using System.Linq;
 using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
+using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.LowLevel;
 using UnityEngine.UI;
 
 namespace CannibalCafe.SpeedEating
@@ -28,7 +30,8 @@ namespace CannibalCafe.SpeedEating
             Application.logMessageReceived += OnLog;
             string key = DinnerNetworkProbe.Id();
             var test = key != null ? DinnerNetworkProbe.Play(transform, key) :
-                Application.platform == RuntimePlatform.Android ? MobileInput() : Play();
+                Application.platform == RuntimePlatform.Android ? MobileInput() :
+                Environment.GetCommandLineArgs().Contains("-cafeGoogleUi") ? GooglePanel() : Play();
             while (!failed && test.MoveNext()) yield return test.Current;
             if (!failed) Debug.Log("DINNER SMOKE PASSED");
             Application.Quit(failed ? 1 : 0);
@@ -56,8 +59,8 @@ namespace CannibalCafe.SpeedEating
         {
             yield return null;
             var view = GetComponent<CafeLobby>().CreateView();
-            bool next = false, chat = false;
-            var forms = new AccountView(transform, () => next = true, () => {}, () => chat = true);
+            bool next = false, create = false, chat = false;
+            var forms = new AccountView(transform, signup => { create = signup; next = true; }, null, () => chat = true);
             forms.Loading(false);
             yield return CafeSplash.Open(transform, false);
             forms.Show(AccountView.Page.Welcome);
@@ -73,7 +76,7 @@ namespace CannibalCafe.SpeedEating
             }
             Debug.Log($"DINNER INPUT supported={TouchScreenKeyboard.isSupported} inPlace={TouchScreenKeyboard.isInPlaceEditingAllowed}");
             while (!next) yield return null;
-            forms.Show(AccountView.Page.Create);
+            forms.Show(create ? AccountView.Page.Create : AccountView.Page.Login);
             while (!chat) yield return null;
             forms.Hide();
             var person = Resources.Load<DatingCatalog>("DatingCatalog").CreateTable()[0];
@@ -145,41 +148,168 @@ namespace CannibalCafe.SpeedEating
             Destroy(image);
         }
 
+        Keyboard keys;
+
+        // Check the optional file next to the executable and both cancellation
+        // paths. No browser opens and no request is sent to Google.
+        IEnumerator GooglePanel()
+        {
+            yield return null;
+            Require(GoogleIdentity.Load() != null, "desktop settings file");
+            int calls = 0;
+            AccountView forms = null;
+            forms = new AccountView(transform, _ => calls++, () =>
+                forms.WaitingForGoogle(() => forms.WaitingForGoogle(null)), () => calls++);
+            forms.Loading(false);
+            forms.Show(AccountView.Page.Welcome);
+            CafeMotion.Bind(transform);
+            yield return new WaitForSecondsRealtime(.55f);
+            Capture("google-configured");
+            const string page = "AccountPanel/WelcomePanel/";
+            var button = transform.Find(page + "ContinueGoogleButton");
+            var email = transform.Find(page + "EmailInput").GetComponent<TMP_InputField>();
+            email.text = "demo@example.invalid";
+            Click(page + "ContinueGoogleButton");
+            yield return new WaitForSecondsRealtime(.37f);
+            Require(!button.gameObject.activeInHierarchy && !email.gameObject.activeInHierarchy, "Google pending");
+            Capture("google-pending");
+            Click(page + "CancelGoogleButton");
+            Require(button.gameObject.activeInHierarchy && email.gameObject.activeInHierarchy, "cancel by button");
+            yield return null; // Unity registers the re-enabled graphics before the next input frame.
+            Click(page + "ContinueGoogleButton");
+            yield return Hit(Key.Escape);
+            Require(button.gameObject.activeInHierarchy && email.text == "demo@example.invalid" && calls == 0,
+                "Google cancellation preserved e-mail");
+            if (keys != null) InputSystem.RemoveDevice(keys);
+            Debug.Log("DINNER DESKTOP GOOGLE PANEL PASSED");
+        }
+
+        IEnumerator Hit(Key key, bool shift = false)
+        {
+            if (keys == null) keys = InputSystem.AddDevice<Keyboard>();
+            var down = shift ? new KeyboardState(key, Key.LeftShift) : new KeyboardState(key);
+            InputSystem.QueueStateEvent(keys, down);
+            yield return null;
+            yield return null;
+            InputSystem.QueueStateEvent(keys, new KeyboardState());
+            yield return new WaitForSecondsRealtime(.18f);
+        }
+
         private IEnumerator Play()
         {
             yield return null;
             var canvas = GetComponent<CafeLobby>();
-            bool validated = false;
-            var forms = new AccountView(transform, () => validated = true, () => {}, () => validated = true);
+            int advanced = 0, submissions = 0;
+            AccountView forms = null;
+            forms = new AccountView(transform, signup =>
+            {
+                advanced++;
+                if (!AccountRules.ValidEmail(forms.Email)) forms.Error("Enter a valid e-mail address", badEmail: true);
+                else forms.Show(signup ? AccountView.Page.Create : AccountView.Page.Login);
+            }, null, () => submissions++);
             forms.Loading(false);
+            CafeMotion.Bind(transform);
             StartCoroutine(CafeSplash.Open(transform, false));
             yield return new WaitForSecondsRealtime(1.33f);
             Capture("splash");
             yield return new WaitForSecondsRealtime(.65f);
             forms.Show(AccountView.Page.Welcome);
             yield return new WaitForSecondsRealtime(.66f);
+            Require(canvas.Surface || SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null,
+                "rounded surface shader supported");
             Capture("welcome");
-            var email = transform.Find("AccountPanel/WelcomePanel/EmailInput").GetComponent<TMP_InputField>();
+            const string welcome = "AccountPanel/WelcomePanel/";
+            const string signup = "AccountPanel/CreateAccountPanel/";
+            var email = transform.Find(welcome + "EmailInput").GetComponent<TMP_InputField>();
+            Require(!transform.Find(welcome + "ContinueGoogleButton").gameObject.activeSelf &&
+                transform.Find(welcome + "CreateByEmailButton").gameObject.activeInHierarchy, "fallback account buttons");
+            if (CafeMotion.Reduced)
+            {
+                yield return new WaitForSecondsRealtime(.55f);
+                Capture("still");
+            }
+            else if (canvas.Surface)
+            {
+                canvas.Illuminate(0);
+                Capture("loop-start");
+                canvas.Illuminate(3);
+                Capture("loop-peak");
+                canvas.Illuminate(12);
+                Capture("loop-end");
+            }
             EventSystem.current.SetSelectedGameObject(email.gameObject);
             email.ActivateInputField();
-            yield return new WaitForSecondsRealtime(.28f);
-            Require(!email.placeholder.gameObject.activeSelf && email.GetComponent<Outline>().enabled, "focused e-mail");
+            yield return new WaitForSecondsRealtime(.095f);
+            Capture("focus-in");
+            yield return new WaitForSecondsRealtime(.22f);
+            Require(!email.placeholder.gameObject.activeSelf && (!canvas.Surface ||
+                email.GetComponent<CafeContour>().Focus > .99f), "focused e-mail");
             Capture("focus");
-            email.onSubmit.Invoke("");
-            yield return new WaitForSecondsRealtime(.18f);
-            Require(!validated && !email.isFocused && email.placeholder.gameObject.activeSelf, "e-mail dismiss");
-            forms.Show(AccountView.Page.Create);
+            yield return Hit(Key.Tab);
+            Require(advanced == 0 && !email.isFocused && email.placeholder.gameObject.activeSelf &&
+                EventSystem.current.currentSelectedGameObject == transform.Find(welcome + "ContinueEmailButton").gameObject,
+                "Tab moves without submitting");
+            Capture("tab");
+            yield return Hit(Key.Tab, true);
+            Require(email.isFocused, "Shift+Tab goes back");
+            email.text = "incomplete";
+            yield return Hit(Key.Enter);
+            Require(advanced == 1 && email.isFocused && email.GetComponent<CafeField>().Invalid, "invalid e-mail refocused");
+            Capture("invalid");
+            email.text = "demo@example.invalid";
+            yield return Hit(Key.Enter);
+            var password = transform.Find("AccountPanel/LoginPanel/PasswordInput").GetComponent<TMP_InputField>();
+            Require(advanced == 2 && forms.Current == AccountView.Page.Login && password.isFocused &&
+                submissions == 0, "Enter goes to login once");
+            yield return new WaitForSecondsRealtime(.32f);
+            Capture("login");
+            password.text = "dummy value";
+            yield return Hit(Key.NumpadEnter);
+            Require(submissions == 1, "keypad Enter submits login once");
+            yield return Hit(Key.Escape);
+            Require(forms.Current == AccountView.Page.Welcome && email.isFocused &&
+                forms.Email == "demo@example.invalid" && password.text == "", "Escape keeps e-mail and forgets password");
+            yield return new WaitForSecondsRealtime(.38f);
+            EventSystem.current.SetSelectedGameObject(null);
+            yield return null;
+            Require(advanced == 2, "click away never submits");
+            yield return Hit(Key.Tab, true);
+            yield return Hit(Key.Space);
             yield return new WaitForSecondsRealtime(.6f);
-            Click("AccountPanel/CreateAccountPanel/PasswordInput/Show");
-            transform.Find("AccountPanel/CreateAccountPanel/UsernameInput").GetComponent<TMP_InputField>().onSubmit.Invoke("");
-            transform.Find("AccountPanel/CreateAccountPanel/PasswordInput").GetComponent<TMP_InputField>().onSubmit.Invoke("");
-            Require(!validated, "button-only account validation");
+            var username = transform.Find(signup + "UsernameInput").GetComponent<TMP_InputField>();
+            password = transform.Find(signup + "PasswordInput").GetComponent<TMP_InputField>();
+            Require(advanced == 3 && username.isFocused, "Space on create account starts with username");
             Capture("create");
+            username.text = "Jo";
+            yield return Hit(Key.Enter);
+            Require(username.isFocused && username.GetComponent<CafeField>().Invalid, "short name refocused");
+            username.text = "Joanne";
+            yield return Hit(Key.Enter);
+            Require(password.isFocused && submissions == 1, "Enter after name advances without submitting");
+            password.text = "Example!1234";
+            Click(signup + "PasswordInput/Show");
+            Require(password.inputType != TMP_InputField.InputType.Password, "show password");
+            Click(signup + "PasswordInput/Show");
+            Require(password.inputType == TMP_InputField.InputType.Password, "mask password");
+            yield return Hit(Key.Enter);
+            Require(submissions == 2, "create submitted once");
+            forms.Show(AccountView.Page.Welcome);
+            yield return new WaitForSecondsRealtime(.52f);
+            bool canceled = false;
+            forms.WaitingForGoogle(() => { canceled = true; forms.WaitingForGoogle(null); });
+            Require(!email.gameObject.activeInHierarchy, "browser waiting page");
+            yield return Hit(Key.Escape);
+            Require(canceled && email.gameObject.activeInHierarchy && forms.Email == "demo@example.invalid",
+                "escape cancels sign-in");
+            Debug.Log("DINNER KEYS account passed");
+#if UNITY_STANDALONE_WIN && !UNITY_EDITOR
+            yield return GoogleDesktopChecks.Run();
+#endif
             yield return null;
             forms.Hide();
 
-            const string testId = "SpeedEatingSmokeTest";
-            PlayerPrefs.DeleteKey("SpeedEating.Tab." + testId);
+            // Separate test players can run at different window sizes at once.
+            string testId = "SpeedEatingSmokeTest" + Guid.NewGuid().ToString("N");
             bool hosted = false, joined = false, left = false;
             var menu = new DiningMenu(transform, () => hosted = true, id => joined = id == "test", () => {});
             var view = canvas.CreateView();
@@ -197,7 +327,18 @@ namespace CannibalCafe.SpeedEating
             Click("MainMenuPanel/MenuTabPanel/SpeedEatingMenu/Scroll View/Viewport/Content/SpeedEatingJoinButton(Clone)");
             yield return new WaitForSecondsRealtime(.4f);
             Capture("join");
+            var shade = (RectTransform)transform.Find("MainMenuPanel/JoinPanel");
+            Require(RectTransformUtility.RectangleContainsScreenPoint(shade, Vector2.zero)
+                && RectTransformUtility.RectangleContainsScreenPoint(shade, new Vector2(Screen.width, Screen.height)),
+                "invitation backdrop covers the entire screen");
             yield return null;
+            yield return Hit(Key.Tab);
+            Require(EventSystem.current.currentSelectedGameObject.transform.IsChildOf(transform.Find("MainMenuPanel/JoinPanel")),
+                "Tab stays inside confirmation dialog");
+            yield return Hit(Key.Escape);
+            Require(!transform.Find("MainMenuPanel/JoinPanel").gameObject.activeSelf && !joined, "Escape cancels invitation");
+            Click("MainMenuPanel/MenuTabPanel/SpeedEatingMenu/Scroll View/Viewport/Content/SpeedEatingJoinButton(Clone)");
+            yield return new WaitForSecondsRealtime(.42f);
             Click("MainMenuPanel/JoinPanel/OrderPopUp(Clone)/ContinueButton");
             Require(joined, "join");
             menu.SetBusy(false);
@@ -270,8 +411,10 @@ namespace CannibalCafe.SpeedEating
             yield return new WaitForSecondsRealtime(.9f);
             Capture("bio");
             yield return null;
-            Click(game + "SpeedEatingVillagerPanel/Anchor/BioPanel/CloseBioButton");
+            yield return Hit(Key.Escape);
             yield return new WaitForSecondsRealtime(.9f);
+            Require(transform.Find(game + "SpeedEatingVillagerPanel/Anchor/ReadMoreButton").GetComponent<Button>().IsInteractable(),
+                "Escape closes full biography");
             Click(ready);
             table.Handle(other, guest.version, Intent.Ready, 1, null);
             for (int round = 0; round < 2; round++)
@@ -297,11 +440,20 @@ namespace CannibalCafe.SpeedEating
                         Click(game + "ChatPanel/ProfileButton");
                         yield return new WaitForSecondsRealtime(.56f);
                         Capture("profile");
-                        transform.Find(game + "ChatPanel/RevealPanel").GetComponent<Button>().onClick.Invoke();
+                        yield return Hit(Key.Escape);
                         yield return new WaitForSecondsRealtime(.45f);
+                        Require(!transform.Find(game + "ChatPanel/RevealPanel").gameObject.activeSelf, "Escape closes profile");
                     }
-                    transform.Find(game + "ChatPanel/MessageInput").GetComponent<TMP_InputField>().text = "Hello there!";
-                    Click(game + "ChatPanel/SendButton");
+                    var editor = transform.Find(game + "ChatPanel/MessageInput").GetComponent<TMP_InputField>();
+                    editor.text = "Hello there!";
+                    if (guest.profile == me)
+                    {
+                        GetComponent<CafeNavigation>().Focus(editor);
+                        yield return new WaitForSecondsRealtime(.2f);
+                        yield return Hit(Key.Enter);
+                        Require(editor.isFocused && editor.text == "", "Enter sends and refocuses chat");
+                    }
+                    else Click(game + "ChatPanel/SendButton");
                     if (guest.profile == me)
                     {
                         var messages = transform.Find(game + "ChatPanel/Messages/Viewport/Content");
@@ -323,7 +475,15 @@ namespace CannibalCafe.SpeedEating
                             "message layout");
                         yield return new WaitForSecondsRealtime(.36f);
                         Capture("chat");
+                        var chatPanel = transform.Find(game + "ChatPanel");
+                        Require(chatPanel.Find("BackgroundGradient").GetSiblingIndex()
+                            < chatPanel.Find("Messages").GetSiblingIndex(), "gradient behind chat bubbles");
+                        if (canvas.Thumbnail)
+                            Require(chatPanel.Find("ProfileButton/Portrait/Background").GetComponent<CafeThumbnail>(),
+                                "smooth portrait in chat");
                         input.text = "Unsent draft";
+                        yield return Hit(Key.Escape);
+                        Require(input.text == "Unsent draft" && !input.isFocused, "Escape preserves draft");
                         bool hadLike = transform.Find(game + "ChatPanel/LikePanel/LikeButton").gameObject.activeSelf;
                         table.Pause(true);
                         now += 72000;
@@ -373,7 +533,8 @@ namespace CannibalCafe.SpeedEating
                 yield return null;
                 if (round == 0)
                 {
-                    Click(game + "OrderPanel/OrderPopUp/BackButton");
+                    yield return Hit(Key.Escape);
+                    Require(!transform.Find(game + "OrderPanel/OrderPopUp").gameObject.activeInHierarchy, "Escape cancels order");
                     Click(game + "OrderPanel/SkipButton");
                 }
                 else Click(game + "OrderPanel/OrderPopUp/ContinueButton");
@@ -388,7 +549,8 @@ namespace CannibalCafe.SpeedEating
                 Require(local.phase == Stage.Check, "receipt");
                 yield return new WaitForSecondsRealtime(1.05f);
                 var check = transform.Find(game + "CheckPanel").GetComponent<DinnerCheck>();
-                check.OnDrag(new PointerEventData(EventSystem.current) { pressPosition = new Vector2(Screen.width, 0) });
+                if (round == 0) yield return Hit(Key.LeftArrow);
+                else check.OnDrag(new PointerEventData(EventSystem.current) { pressPosition = new Vector2(Screen.width, 0) });
                 yield return new WaitForSecondsRealtime(3.1f);
                 Capture("check");
                 yield return null;
@@ -406,6 +568,7 @@ namespace CannibalCafe.SpeedEating
             yield return null;
             Click(game + "VictoryPanel/SkipButton");
             Require(left, "leave");
+            if (keys != null) InputSystem.RemoveDevice(keys);
             client.Reset();
             menu.Show(testId);
             Require(transform.Find(host + "DiningOptions").gameObject.activeInHierarchy, "remembered tab");

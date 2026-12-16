@@ -178,8 +178,14 @@ namespace CannibalCafe.SpeedEating
             if (Has("coffee|drinks|tomorrow|meet up|go out"))
                 return Choose(Bold(actor) ? "I'll pick the place. Six?" : "I'd like that. When?",
                     "Yes, if you pick the place", "Tomorrow after work?");
-            if (Has("music|song|listen|band"))
-                return Choose("Nina Simone on rainy days", "Old jazz. I blame my parents", "Loud enough to dance to");
+            if (Has("music|songs?|listen|bands?|playlist|albums?"))
+                return Bold(actor)
+                    ? Choose("Try Jungle. I dare you to sit still through Back on 74",
+                        "I put on Blondie when I cook. Start with Heart of Glass",
+                        "I vote for Prince. Kiss, specifically. Too soon?")
+                    : Choose("I love Nina Simone. I keep coming back to Feeling Good",
+                        "I like Chet Baker on rainy days. Try I Fall in Love Too Easily",
+                        "I had Sade on all the way here. Know Smooth Operator?");
             if (Has("hobbies|hobby|passion|enjoy|weekend|free time|for fun|after work|days? off"))
                 return passion != null ? Choose($"Lately? {passion.ToLowerInvariant()}", $"Mostly {passion.ToLowerInvariant()}. You?") :
                     Choose("Late walks and people watching", "I like a long argument over a good meal");

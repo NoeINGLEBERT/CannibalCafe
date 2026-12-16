@@ -45,6 +45,8 @@ namespace CannibalCafe.SpeedEating
             this.liked = liked;
             this.disliked = disliked;
             panel = (RectTransform)transform.parent;
+            // The keyboard raises the composer. Keep its backdrop below the shortened message viewport.
+            panel.Find("BackgroundGradient").SetAsFirstSibling();
             scroll = GetComponent<ScrollRect>();
             chatTime = At<Slider>(panel, "TimeSlider");
             revealTime = At<Slider>(panel, "RevealPanel/TimeSlider");
@@ -78,11 +80,13 @@ namespace CannibalCafe.SpeedEating
             input.textComponent.richText = false;
             input.textComponent.parseCtrlCharacters = false;
             input.characterLimit = 280;
+            input.onFocusSelectAll = false;
             input.lineType = TMP_InputField.LineType.SingleLine;
-            input.gameObject.AddComponent<CafeField>().Bind(input, false);
+            var editor = input.gameObject.AddComponent<CafeField>();
+            editor.Bind(input, false);
+            editor.Confirmed = Submit;
             input.onValueChanged.AddListener(Changed);
             input.onDeselect.AddListener(_ => StopTyping());
-            input.onSubmit.AddListener(_ => Submit());
             reactions = new DinnerReactions(input);
             view.Emoji.Bind(input.textComponent);
             send = At<Button>(panel, "SendButton");
@@ -150,7 +154,7 @@ namespace CannibalCafe.SpeedEating
                 dragging = follow = false;
                 resumeAt = 0;
                 input.SetTextWithoutNotify("");
-                Portrait(open.transform, partner);
+                Portrait(open.transform, partner, thumbnail: true);
                 Label(open.transform, "NameText", partner.name + "\n" + partner.surname);
                 vote = 0;
                 UpdateButtons();
@@ -245,6 +249,7 @@ namespace CannibalCafe.SpeedEating
         void Submit()
         {
             if (!input.interactable || !isActiveAndEnabled) return;
+            GetComponentInParent<CafeNavigation>().Focus(input);
             string message = input.text.Trim();
             // A native keyboard can truncate a surrogate pair at the character limit.
             if (message.Length > 0 && char.IsHighSurrogate(message[message.Length - 1]))
@@ -254,6 +259,17 @@ namespace CannibalCafe.SpeedEating
             reactions.Close();
             input.SetTextWithoutNotify("");
             view.Send?.Invoke(message);
+        }
+
+        internal void Back()
+        {
+            if (reading || closing) return;
+            if (cover.gameObject.activeSelf) { Close(); return; }
+            reactions.Close();
+            input.DeactivateInputField();
+            if (EventSystem.current && EventSystem.current.currentSelectedGameObject == input.gameObject)
+                EventSystem.current.SetSelectedGameObject(null);
+            StopTyping();
         }
 
         internal void Restore(ChatNote[] notes, int selected)
@@ -274,6 +290,7 @@ namespace CannibalCafe.SpeedEating
 #endif
             if (!outgoing) Indicate(false);
             var row = (RectTransform)Instantiate(outgoing ? sent : received, scroll.content).transform;
+            CafeContour.Bind(row);
             if (typingRow.gameObject.activeSelf) typingRow.SetAsLastSibling();
             var background = (RectTransform)row.Find("Background");
             var label = At<TMP_Text>(background, "Text");
@@ -325,9 +342,9 @@ namespace CannibalCafe.SpeedEating
             reactions.Track();
             if (signaling && Time.unscaledTime >= endTypingAt) StopTyping();
             if (typingRow.gameObject.activeSelf && Time.unscaledTime >= hideDotsAt) Indicate(false);
-            if (input.isFocused && TouchScreenKeyboard.visible)
+            if (input.isFocused && (TouchScreenKeyboard.visible || CafeField.ImeHeight > 0))
             {
-                float height = KeyboardHeight();
+                float height = CafeField.ImeHeight > 0 ? CafeField.ImeHeight : KeyboardHeight();
                 RectTransform parent = (RectTransform)panel.parent;
                 RectTransformUtility.ScreenPointToLocalPointInRectangle(parent, new Vector2(0, height), null, out var point);
                 float bottom = Mathf.Clamp(point.y - parent.rect.yMin, 0, Mathf.Max(0, parent.rect.height - 600));

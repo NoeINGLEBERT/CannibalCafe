@@ -22,12 +22,16 @@ namespace CannibalCafe.SpeedEating
             At<UnityEngine.UI.Button>(anchor, "ReadMoreButton").onClick.AddListener(() =>
             {
                 CafeMotion.Sound(Cue.Paper);
+                if (CafeMotion.Reduced) bio.SetStateInstant(true);
                 int i = 0;
                 foreach (Transform item in anchor.Find("BioPanel/Prompts"))
                     CafeMotion.Rise(item, .31f + i++ * .06f, 0, .945f, .31f);
             });
             At<UnityEngine.UI.Button>(anchor, "BioPanel/CloseBioButton").onClick.AddListener(() =>
-                CafeMotion.Sound(Cue.Page));
+            {
+                if (CafeMotion.Reduced) bio.SetStateInstant(false);
+                CafeMotion.Sound(Cue.Page);
+            });
         }
 
         internal void Show(DatingProfile character)
@@ -63,6 +67,15 @@ namespace CannibalCafe.SpeedEating
         }
 
         internal void SetAlpha(float alpha) => group.alpha = alpha;
+
+        internal bool Collapse()
+        {
+            if (!panel.gameObject.activeInHierarchy) return false;
+            var close = At<UnityEngine.UI.Button>(anchor, "BioPanel/CloseBioButton");
+            if (!close.isActiveAndEnabled || !close.IsInteractable()) return false;
+            close.onClick.Invoke();
+            return true;
+        }
 
         internal void Hide()
         {

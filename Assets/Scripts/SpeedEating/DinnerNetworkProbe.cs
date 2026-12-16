@@ -118,7 +118,9 @@ namespace CannibalCafe.SpeedEating
                         proceed.onClick.Invoke();
                     }
                 }
-                if (!waiting && stage == Stage.Chat && !input.isFocused)
+                // Desktop intentionally keeps the caret in the field after a
+                // send. On Android let an active IME test finish its draft.
+                if (!waiting && stage == Stage.Chat && (CafeNavigation.Desktop || !input.isFocused))
                 {
                     float t = Time.realtimeSinceStartup - since;
                     if (!first && t > (guest ? 4 : 2))
@@ -127,7 +129,8 @@ namespace CannibalCafe.SpeedEating
                         input.text = dates > 5 ? "Do you remember me?" :
                             guest ? "Hi, how was your day? 😊" : "What do you like doing after work?";
                         yield return new WaitForSecondsRealtime(1.35f);
-                        if (!waiting && send.IsInteractable() && !input.isFocused) send.onClick.Invoke();
+                        if (!waiting && send.IsInteractable() && (CafeNavigation.Desktop || !input.isFocused))
+                            send.onClick.Invoke();
                     }
                     if (!second && t > 21)
                     {

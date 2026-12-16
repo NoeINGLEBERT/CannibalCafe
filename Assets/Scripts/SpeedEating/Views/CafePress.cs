@@ -5,7 +5,8 @@ using UnityEngine.UI;
 namespace CannibalCafe.SpeedEating
 {
     // Do not change hit areas or the Button's normal navigation/selection behaviour.
-    internal sealed class CafePress : MonoBehaviour, IPointerDownHandler, IPointerUpHandler, IPointerExitHandler
+    internal sealed class CafePress : MonoBehaviour, IPointerDownHandler, IPointerUpHandler, IPointerExitHandler,
+        ISubmitHandler
     {
         Button button;
         bool pressed;
@@ -15,6 +16,16 @@ namespace CannibalCafe.SpeedEating
         {
             if (!button || !button.IsInteractable() || e.button != PointerEventData.InputButton.Left) return;
             pressed = true;
+            Feedback();
+        }
+
+        public void OnSubmit(BaseEventData e)
+        {
+            if (button && button.IsInteractable() && isActiveAndEnabled) Feedback();
+        }
+
+        void Feedback()
+        {
             if (name != "SendButton" && name != "LikeButton" && name != "DislikeButton")
                 CafeMotion.Sound(Cue.Tap, .72f);
             CafeMotion.Pop(transform, .955f);

@@ -71,6 +71,15 @@ namespace CannibalCafe.SpeedEating
             orderList = new DinnerOrders(orders, contact, locked, index => Order?.Invoke(index));
             receipt = check.gameObject.AddComponent<DinnerCheck>();
             receipt.Initialize(checkRound, () => Continue?.Invoke());
+            var navigation = canvas.GetComponent<CafeNavigation>();
+            navigation.OpenCheck = receipt.OpenCover;
+            navigation.Back += () =>
+            {
+                if (!root.gameObject.activeInHierarchy) return;
+                if (profile.Collapse()) return;
+                if (visible == chat) conversation.Back();
+                else if (visible == orders) orderList.Back();
+            };
             At<Button>(victory, "SkipButton").onClick.AddListener(() => Leave?.Invoke());
             Hide();
         }

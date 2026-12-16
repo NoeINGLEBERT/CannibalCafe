@@ -13,6 +13,10 @@ namespace CannibalCafe.SpeedEating
         AccountView view;
         Action<string, string> signedIn;
         PlayFabClientInstanceAPI pending;
+        GoogleIdentity google;
+#if UNITY_STANDALONE_WIN && !UNITY_EDITOR
+        GoogleDesktop desktop;
+#endif
         string googleRequest;
         float deadline;
         bool restoring;
@@ -20,7 +24,8 @@ namespace CannibalCafe.SpeedEating
         public void Initialize(Transform canvas, Action<string, string> signedIn)
         {
             this.signedIn = signedIn;
-            view = new AccountView(canvas, ContinueEmail, ContinueGoogle, Submit);
+            google = GoogleIdentity.Load();
+            view = new AccountView(canvas, ContinueEmail, google == null ? null : ContinueGoogle, Submit);
             StartCoroutine(Restore());
         }
 
@@ -54,26 +59,27 @@ namespace CannibalCafe.SpeedEating
             ResetRequest();
             SessionTicketStore.Clear();
             PlayFabClientAPI.ForgetAllCredentials();
-            GoogleIdentity.SignOut();
+            if (google != null) GoogleIdentity.SignOut();
             view.Hide();
             view.Show(Page.Welcome);
         }
 
-        void ContinueEmail()
+        void ContinueEmail(bool create)
         {
-            if (pending != null || view.Current != Page.Welcome) return;
+            if (pending != null || googleRequest != null || view.Current != Page.Welcome) return;
             if (!AccountRules.ValidEmail(view.Email))
             {
                 view.Error("Enter a valid e-mail address", badEmail: true);
                 return;
             }
             // PlayFab does not permit anonymous GetAccountInfo. Never probe with a fake password.
-            view.Show(SessionTicketStore.Recognizes(view.Email) ? Page.Login : Page.Create);
+            view.Show(create || (google != null && !SessionTicketStore.Recognizes(view.Email))
+                ? Page.Create : Page.Login);
         }
 
         void Submit()
         {
-            if (pending != null || view.Current == Page.Welcome) return;
+            if (pending != null || googleRequest != null || view.Current == Page.Welcome) return;
             string email = view.Email;
             if (view.Current == Page.Login)
             {
@@ -110,23 +116,46 @@ namespace CannibalCafe.SpeedEating
 
         void ContinueGoogle()
         {
-            if (pending != null) return;
-            Request(_ =>
+            if (google == null || pending != null || googleRequest != null || view.Current != Page.Welcome) return;
+            googleRequest = Guid.NewGuid().ToString("N");
+            deadline = Time.realtimeSinceStartup + 120;
+            view.WaitingForGoogle(EndGoogle);
+            try
             {
-                googleRequest = Guid.NewGuid().ToString("N");
-                deadline = Time.realtimeSinceStartup + 120;
-                if (!GoogleIdentity.Start(gameObject.name, googleRequest))
-                    Failed("Google sign-in unavailable. Use e-mail.");
-            });
+#if UNITY_STANDALONE_WIN && !UNITY_EDITOR
+                desktop = new GoogleDesktop(google.desktopClientId);
+                Application.OpenURL(desktop.Begin());
+#else
+                if (!google.StartMobile(gameObject.name, googleRequest))
+                    Failed("Could not start Google sign-in");
+#endif
+            }
+            catch (Exception) { Failed("Could not start Google sign-in"); }
         }
 
+        void EndGoogle()
+        {
+#if UNITY_STANDALONE_WIN && !UNITY_EDITOR
+            desktop?.Dispose();
+            desktop = null;
+#endif
+            if (googleRequest != null) view.WaitingForGoogle(null);
+            googleRequest = null;
+        }
+
+#if (UNITY_ANDROID || UNITY_IOS) && !UNITY_EDITOR
         [Preserve] // Called by UnitySendMessage from both native sign-in bridges.
         public void OnGoogleIdentity(string value)
         {
             if (googleRequest == null || value == null ||
                 !value.StartsWith(googleRequest + ":", StringComparison.Ordinal)) return;
-            string token = value.Substring(googleRequest.Length + 1);
-            googleRequest = null;
+            UseGoogleToken(value.Substring(googleRequest.Length + 1));
+        }
+#endif
+
+        void UseGoogleToken(string token)
+        {
+            EndGoogle();
             if (string.IsNullOrEmpty(token))
             {
                 Failed("Google sign-in did not finish");
@@ -134,7 +163,7 @@ namespace CannibalCafe.SpeedEating
             }
             Request(client => client.LoginWithOpenIdConnect(new LoginWithOpenIdConnectRequest
             {
-                CreateAccount = true, ConnectionId = GoogleIdentity.Connection, IdToken = token,
+                CreateAccount = true, ConnectionId = google.Connection, IdToken = token,
                 InfoRequestParameters = new GetPlayerCombinedInfoRequestParams { GetUserAccountInfo = true }
             }, result => Complete(client, DisplayName(result.InfoResultPayload?.AccountInfo)),
                 error => Failure(client, error)));
@@ -152,14 +181,31 @@ namespace CannibalCafe.SpeedEating
 
         void Update()
         {
-            if (pending != null && Time.realtimeSinceStartup >= deadline)
+            if ((pending != null || googleRequest != null) && Time.realtimeSinceStartup >= deadline)
+            {
                 Failed("Connection timed out. Please try again.");
+                return;
+            }
+#if UNITY_STANDALONE_WIN && !UNITY_EDITOR
+            if (desktop == null) return;
+            try
+            {
+                if (!desktop.Poll(out var token, out var error)) return;
+                if (error != null) Failed(error);
+                else UseGoogleToken(token);
+            }
+            catch (Exception) { Failed("Google sign-in interrupted. Try again."); }
+#endif
         }
+
+#if UNITY_STANDALONE_WIN && !UNITY_EDITOR
+        void OnDestroy() => desktop?.Dispose();
+#endif
 
         void ResetRequest()
         {
             restoring = false;
-            googleRequest = null;
+            EndGoogle();
             pending = null;
         }
 
@@ -202,6 +248,11 @@ namespace CannibalCafe.SpeedEating
                     error.Error == PlayFabErrorCode.NotAuthenticated)
                     SessionTicketStore.Clear();
                 Failed("Please sign in again");
+                return;
+            }
+            if (view.Current == Page.Welcome)
+            {
+                Failed("Google sign-in failed. Try again or use e-mail.");
                 return;
             }
             ResetRequest();

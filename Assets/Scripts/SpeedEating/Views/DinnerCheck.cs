@@ -57,6 +57,7 @@ namespace CannibalCafe.SpeedEating
                 if (receipt.victims.Length == 0) continue;
                 string[] names = Array.ConvertAll(receipt.victims, index => profiles[index].FullName);
                 var row = (RectTransform)Instantiate(round, rounds).transform;
+                CafeContour.Bind(row);
                 row.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, 55 + 40 * names.Length);
                 Label(row, "RoundText", $"------- ROUND {receipt.round} -------");
                 var namesText = Label(row, "NameText", string.Join("\n", names));
@@ -92,6 +93,12 @@ namespace CannibalCafe.SpeedEating
             Vector2 delta = data.position - data.pressPosition;
             float threshold = Mathf.Min(Screen.width * .1f, 90 * transform.lossyScale.x);
             if (-delta.x < threshold || -delta.x < Mathf.Abs(delta.y)) return;
+            OpenCover();
+        }
+
+        internal void OpenCover()
+        {
+            if (!canSwipe || !isActiveAndEnabled) return;
             canSwipe = false;
             StartCoroutine(Open());
         }

@@ -51,6 +51,10 @@ namespace CannibalCafe.SpeedEating
             instance = this;
             Muted = PlayerPrefs.GetInt(Quiet) == 1;
             Reduced = PlayerPrefs.GetInt(Still) == 1;
+#if CANNIBALCAFE_TEST_PLAYER && UNITY_STANDALONE_WIN
+            // Exercise the alternate setting without changing the user's preferences.
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-cafeStill") >= 0) Reduced = true;
+#endif
             source = gameObject.AddComponent<AudioSource>();
             source.playOnAwake = false;
             source.spatialBlend = 0;
@@ -112,6 +116,7 @@ namespace CannibalCafe.SpeedEating
 
         internal static void Bind(Transform root)
         {
+            CafeContour.Bind(root);
             foreach (Button button in root.GetComponentsInChildren<Button>(true))
                 if (!button.TryGetComponent<CafePress>(out _)) button.gameObject.AddComponent<CafePress>();
         }

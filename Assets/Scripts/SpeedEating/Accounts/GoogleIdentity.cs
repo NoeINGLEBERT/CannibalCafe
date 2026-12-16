@@ -1,5 +1,7 @@
 using System;
+using System.IO;
 using System.Runtime.InteropServices;
+using System.Text.RegularExpressions;
 using UnityEngine;
 
 namespace CannibalCafe.SpeedEating
@@ -7,10 +9,50 @@ namespace CannibalCafe.SpeedEating
     [Serializable]
     internal sealed class GoogleIdentity
     {
+        public string desktopClientId = "";
+        public string desktopConnectionId = "";
         public string webClientId = "";
         public string iosClientId = "";
         public string connectionId = "";
-        public static string Connection { get; private set; }
+
+        static bool Client(string id) => id != null && id.Length <= 256 &&
+            Regex.IsMatch(id, @"\A[0-9]+-[a-zA-Z0-9_-]+\.apps\.googleusercontent\.com\z");
+
+        static bool ConnectionName(string name) =>
+            !string.IsNullOrWhiteSpace(name) && name.Length <= 100 && name.Trim() == name;
+
+        internal bool Supports(RuntimePlatform platform) => platform switch
+        {
+            RuntimePlatform.WindowsPlayer => Client(desktopClientId) && ConnectionName(desktopConnectionId),
+            RuntimePlatform.Android => Client(webClientId) && ConnectionName(connectionId),
+            RuntimePlatform.IPhonePlayer => Client(webClientId) && Client(iosClientId) && ConnectionName(connectionId),
+            _ => false
+        };
+
+        internal string Connection => Application.platform == RuntimePlatform.WindowsPlayer
+            ? desktopConnectionId : connectionId;
+
+        internal static GoogleIdentity Load()
+        {
+            try
+            {
+                var asset = Resources.Load<TextAsset>("GoogleSignIn");
+                string json = asset ? asset.text : "";
+#if UNITY_STANDALONE_WIN && !UNITY_EDITOR
+                // A tester can enable the shipped player using only the two public
+                // identifiers. Neither the issuer nor the token endpoint is configurable.
+                string path = Path.Combine(Application.dataPath, "..", "CannibalCafe.Google.json");
+                if (File.Exists(path)) json = File.ReadAllText(path);
+#endif
+                var config = string.IsNullOrWhiteSpace(json) ? null : JsonUtility.FromJson<GoogleIdentity>(json);
+                return config != null && config.Supports(Application.platform) ? config : null;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+            {
+                Debug.LogWarning("Check the Google sign-in configuration. E-mail sign-in is still available.");
+                return null;
+            }
+        }
 
 #if UNITY_ANDROID && !UNITY_EDITOR
         internal const string Bridge = "com.blackstarstudio.cannibalcafe.CafeAccounts";
@@ -20,23 +62,16 @@ namespace CannibalCafe.SpeedEating
         [DllImport("__Internal")] static extern void CCOpenURL(string url);
 #endif
 
-        public static bool Start(string receiver, string request)
+        public bool StartMobile(string receiver, string request)
         {
 #if (UNITY_ANDROID || UNITY_IOS) && !UNITY_EDITOR
-            var file = Resources.Load<TextAsset>("GoogleSignIn");
-            if (file == null) return false;
-            var settings = JsonUtility.FromJson<GoogleIdentity>(file.text);
-            if (settings == null || string.IsNullOrWhiteSpace(settings.webClientId) ||
-                string.IsNullOrWhiteSpace(settings.connectionId)) return false;
-            Connection = settings.connectionId;
 #if UNITY_ANDROID
             using var bridge = new AndroidJavaClass(Bridge);
-            bridge.CallStatic("signIn", receiver, request, settings.webClientId);
+            bridge.CallStatic("signIn", receiver, request, webClientId);
 #else
-            if (string.IsNullOrWhiteSpace(settings.iosClientId)) return false;
             Application.deepLinkActivated -= CCOpenURL;
             Application.deepLinkActivated += CCOpenURL;
-            CCSignIn(receiver, request, settings.iosClientId, settings.webClientId);
+            CCSignIn(receiver, request, iosClientId, webClientId);
 #endif
             return true;
 #else

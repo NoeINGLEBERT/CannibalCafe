@@ -5,13 +5,19 @@ Le prototype utilise les panneaux et les prefabs de `MainLobby`. En mode Play, `
 ## Partie à deux
 
 1. Utilise deux appareils ou l’éditeur Unity et le lecteur Windows, avec deux comptes PlayFab différents. Les deux clients doivent utiliser la même version du jeu, le même projet Photon et la même région. Photon choisit automatiquement une région si `FixedRegion` est vide.
-2. Connecte-toi par e-mail. Pour une adresse déjà inscrite sur un autre appareil, suis **Already registered? Log in**. Les [réglages des comptes](comptes.md) précisent les conditions de restauration de session et les identifiants nécessaires pour Google.
+2. Saisis ton adresse puis choisis **Log in with e-mail** ou **Create an account**. Entrée ou Terminé vérifie l’adresse et poursuit avec l’action principale. Les [réglages des comptes](comptes.md) détaillent le parcours par plateforme et la restauration de session. Noestein peut [activer Google](google-noestein.md) avec les accès du studio.
 3. Sur le premier appareil, choisis **Host → Speed Eating → Host a Speed Eating Event! → Dinner for Two → Yes**. Sur le second, choisis **Menu → Love at first bite...**, sélectionne le pseudo de l’hôte, puis **Join**.
 4. Le verre se remplit à mesure que les six profils sont créés. Chaque joueur peut donner ou retirer son accord. Une fois les deux accords reçus et le verre plein, le salon se ferme. Lis ton rôle avec **Read More**, puis touche **Confirm Reservation**.
 5. Tu disposes de **30 secondes pour lire** chaque fiche puis de **60 secondes pour discuter**. Touche le nom ou le portrait pour rouvrir la fiche, puis le fond pour la refermer. Les cœurs modifient l’ordre des rencontres suivantes. Le vote masque l’autre icône. Touche à nouveau ton choix pour l’annuler. Le sourire du champ de texte donne accès aux réactions rapides.
 6. Au premier tour, utilise **Skip a Meal**. Aux tours suivants, tu peux choisir une personne pour passer commande quand le délai le permet. Fais glisser la couverture de l’addition vers la gauche, puis confirme avec la flèche. À la fin de la partie, **Return to Menu** quitte le salon.
 
 La carte affiche **15 min+**. Avec six participants, une manche de cinq rencontres dure 7 min 30 s. La première commande qui peut éliminer quelqu’un arrive donc après 15 minutes au minimum, hors pauses et menus. Dans **Profile**, tu peux désactiver le son, réduire les animations ou te déconnecter. La reprise d’une ancienne partie via **Orders**, les tables de trois ou quatre joueurs et **The Matchwaiter’s Cut** restent indisponibles.
+
+## Navigation
+
+Sur Windows, **Tab** et **Maj+Tab** déplacent la sélection. **Espace** ou **Entrée** active un bouton sélectionné. **Échap** ferme la boîte de dialogue, la fiche ou le volet actif sans quitter la table. Dans le chat, Entrée envoie un message et laisse le curseur dans le champ. La **flèche gauche** ouvre l’addition dès que la couverture est prête.
+
+La bannière des comptes suit une boucle de douze secondes. Le réglage **Reduced motion** de **Profile** fige la photo et rend le contour de saisie immédiat. Les arrondis des champs, des boutons, des bulles et des vignettes de portrait restent lissés. Sur Android, le clavier du chat accepte les emojis, y compris les combinaisons reconnues par la police système. La touche d’envoi de Gboard envoie le message. Retour ferme le clavier en conservant le brouillon.
 
 ## Choix de fonctionnement
 
@@ -45,6 +51,8 @@ $test = '.\Builds\SpeedEating-Check\CannibalCafe.exe'
 ```
 
 Le journal doit contenir `DINNER SMOKE PASSED`. Le parcours contrôle aussi la saisie des comptes, les réactions, l’indicateur de frappe et les bords des panneaux. Après une pause simulée de 72 s, il vérifie le chrono, le vote, le brouillon et les messages. Deux autres contrôles vérifient que la commande et la confirmation de l’addition restent enregistrées pendant une reconnexion.
+
+Sous Windows, le test local injecte des touches dans le système de saisie Unity, vérifie le retour OAuth sur boucle locale avec des valeurs fictives et capture les images de début, milieu et fin de boucle. Le journal doit aussi afficher `DINNER KEYS account passed` et `DINNER DESKTOP OIDC LOCAL PASSED`. L’option `-cafeStill` teste les mouvements réduits sans modifier les préférences enregistrées. Avec un fichier de configuration publique à côté du lecteur de test, l’option `-cafeGoogleUi` contrôle les boutons d’ouverture et d’annulation sans appeler Google ni PlayFab.
 
 La méthode séparée `SpeedEatingBuild.AndroidTest` produit `Builds/Android-QA/CafeProbe.apk`. Sans argument, ce lecteur permet d’essayer le clavier sur des formulaires fictifs et dans le chat, sans créer de compte. N’utilise que des valeurs fictives.
 

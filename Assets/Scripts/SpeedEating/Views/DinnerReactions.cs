@@ -94,6 +94,7 @@ namespace CannibalCafe.SpeedEating
             input.stringPosition = caret;
             CafeMotion.Pop(toggle.transform);
             Close();
+            input.GetComponentInParent<CafeNavigation>().Focus(input);
         }
 
         internal void Enable(bool writing)

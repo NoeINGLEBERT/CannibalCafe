@@ -51,6 +51,7 @@ namespace CannibalCafe.SpeedEating
             var unavailable = menu.Find("SearchChoicePanel/MatchwaiterChoiceButton").gameObject.AddComponent<CanvasGroup>();
             unavailable.alpha = .5f;
             unavailable.blocksRaycasts = false;
+            unavailable.interactable = false;
             grid = menu.Find("SpeedEatingMenu/Scroll View/Viewport/Content");
             template = grid.Find("SpeedEatingJoinButton").gameObject;
             template.SetActive(false);
@@ -61,11 +62,12 @@ namespace CannibalCafe.SpeedEating
             // The supplied scene has a join tile but no confirmation window. Reuse its
             // order dialog and the very same tile here, before the order view binds it.
             joinOverlay = new GameObject("JoinPanel", typeof(RectTransform), typeof(Image));
+            canvas.GetComponent<CafeNavigation>().Back += Back;
             var overlay = (RectTransform)joinOverlay.transform;
             overlay.SetParent(root, false);
             overlay.anchorMin = Vector2.zero;
             overlay.anchorMax = Vector2.one;
-            overlay.sizeDelta = Vector2.zero;
+            canvas.GetComponent<CafeLobby>().FitJoinShade(overlay);
             joinOverlay.GetComponent<Image>().color = new Color(0, 0, 0, .6f);
             var dialog = (RectTransform)Instantiate(canvas.Find("SpeedEatingPanel/OrderPanel/OrderPopUp"), overlay);
             dialog.gameObject.SetActive(true);
@@ -292,6 +294,26 @@ namespace CannibalCafe.SpeedEating
         {
             selected = null;
             joinOverlay.SetActive(false);
+        }
+
+        void Back()
+        {
+            if (busy || !root.gameObject.activeInHierarchy) return;
+            if (joinOverlay.activeInHierarchy) { CloseJoin(); return; }
+            if (currentTab == 1 && menu.Find("SpeedEatingMenu").gameObject.activeInHierarchy)
+            {
+                Browse(false);
+                return;
+            }
+            if (currentTab != 0) return;
+            foreach (var dropdown in host.GetComponentsInChildren<DropdownButton>())
+            {
+                var group = dropdown.transform.Find("DropdownPanel").GetComponent<CanvasGroup>();
+                if (!group || !group.interactable) continue;
+                dropdown.ForceClose();
+                return;
+            }
+            if (host.Find("DinnerCreation").gameObject.activeInHierarchy) Dinner(false);
         }
 
         public void SetBusy(bool waiting)

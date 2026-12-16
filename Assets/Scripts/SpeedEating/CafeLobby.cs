@@ -16,9 +16,17 @@ namespace CannibalCafe.SpeedEating
         private Vector2Int screen;
         private CanvasScaler scaler;
         private Image paper;
-        private RectTransform welcome, banner;
+        private RectTransform welcome, login, create, banner;
+        private RectTransform activeForm;
+        internal Material Surface { get; private set; }
+        internal Material Thumbnail { get; private set; }
+        private Image photo;
+        private Material photoMaterial;
+        private float phase;
+        private static readonly int Lens = Shader.PropertyToID("_Lens");
+        private static readonly int LightPosition = Shader.PropertyToID("_Light");
         private Transform chat;
-        private RectTransform reveal, victory;
+        private RectTransform reveal, victory, joinShade;
         private RectMask2D victoryClip;
 
         private void Awake()
@@ -36,9 +44,16 @@ namespace CannibalCafe.SpeedEating
             paper.raycastTarget = false;
             paper.color = DinnerUI.Ink;
             gameObject.AddComponent<CafeMotion>().Initialize(clink);
+            gameObject.AddComponent<CafeNavigation>();
             welcome = (RectTransform)panels[0].Find("WelcomePanel");
+            login = (RectTransform)panels[0].Find("LoginPanel");
+            create = (RectTransform)panels[0].Find("CreateAccountPanel");
             chat = panels[2].Find("ChatPanel");
             reveal = (RectTransform)chat.Find("RevealPanel");
+            // Both the order window and its invitation copy share this inset.
+            var border = (RectTransform)panels[2].Find("OrderPanel/OrderPopUp/Border");
+            border.offsetMin = Vector2.one * 10;
+            border.offsetMax = Vector2.one * -10;
             victory = (RectTransform)panels[2].Find("VictoryPanel");
             if (!victory.TryGetComponent(out victoryClip))
                 victoryClip = victory.gameObject.AddComponent<RectMask2D>();
@@ -49,9 +64,20 @@ namespace CannibalCafe.SpeedEating
             banner = CafeMotion.Paper(transform, "Welcome photograph", DinnerUI.Ink);
             banner.SetAsFirstSibling();
             banner.gameObject.AddComponent<RectMask2D>();
-            var photo = CafeMotion.Paper(banner, "Artwork", Color.white).GetComponent<Image>();
+            photo = CafeMotion.Paper(banner, "Artwork", Color.white).GetComponent<Image>();
             photo.sprite = original.sprite;
             original.enabled = false;
+            var shader = Resources.Load<Shader>("CafeSurface");
+            if (shader && shader.isSupported)
+            {
+                GetComponent<Canvas>().additionalShaderChannels |= AdditionalCanvasShaderChannels.TexCoord1;
+                Surface = new Material(shader);
+                Surface.SetColor("_Accent", DinnerUI.Red);
+                Thumbnail = new Material(shader);
+                Thumbnail.EnableKeyword("CAFE_THUMBNAIL");
+                photoMaterial = new Material(shader);
+                photoMaterial.EnableKeyword("CAFE_PHOTO");
+            }
             var ratio = photo.gameObject.AddComponent<AspectRatioFitter>();
             ratio.aspectRatio = photo.sprite.rect.width / photo.sprite.rect.height;
             ratio.aspectMode = AspectRatioFitter.AspectMode.EnvelopeParent;
@@ -107,12 +133,82 @@ namespace CannibalCafe.SpeedEating
 
         private void LateUpdate()
         {
-            bool photo = welcome.gameObject.activeInHierarchy;
-            if (banner.gameObject.activeSelf != photo) banner.gameObject.SetActive(photo);
-            bool light = panels[0].gameObject.activeSelf || panels[1].gameObject.activeSelf ||
+            var page = welcome.gameObject.activeInHierarchy ? welcome : login.gameObject.activeInHierarchy ? login :
+                create.gameObject.activeInHierarchy ? create : null;
+            bool visible = page != null;
+            if (banner.gameObject.activeSelf != visible) banner.gameObject.SetActive(visible);
+            if (activeForm != page)
+            {
+                activeForm = page;
+                if (visible) FrameBanner(page);
+            }
+            if (visible && photoMaterial)
+            {
+                if (!CafeMotion.Reduced)
+                {
+                    // Closed twelve-second path, with two slower swells. Preserve
+                    // the phase across page changes and app backgrounding.
+                    phase = Mathf.Repeat(phase + Mathf.Min(Time.unscaledDeltaTime, .06f), 12);
+                    Illuminate(phase);
+                }
+                else if (photo.material == photoMaterial) photo.material = null;
+            }
+            bool cream = panels[0].gameObject.activeSelf || panels[1].gameObject.activeSelf ||
                          (chat.gameObject.activeInHierarchy && !reveal.gameObject.activeSelf) ||
                          victory.gameObject.activeInHierarchy;
-            paper.color = light ? DinnerUI.Cream : DinnerUI.Ink;
+            paper.color = cream ? DinnerUI.Cream : DinnerUI.Ink;
+        }
+
+        internal void Illuminate(float seconds)
+        {
+            float t = Mathf.Repeat(seconds, 12) * (Mathf.PI / 6);
+            float breath = .5f - .5f * Mathf.Cos(2 * t);
+            photoMaterial.SetVector(Lens, new Vector4(.019f * Mathf.Sin(t), .021f * Mathf.Cos(t),
+                .95f - .052f * breath, breath));
+            photoMaterial.SetVector(LightPosition, new Vector4(.52f + .37f * Mathf.Cos(t),
+                .49f + .125f * Mathf.Sin(2 * t + .7f), 0, 0));
+            if (photo.material != photoMaterial) photo.material = photoMaterial;
+        }
+
+        private void OnDestroy()
+        {
+            if (Surface) Destroy(Surface);
+            if (Thumbnail) Destroy(Thumbnail);
+            if (photoMaterial) Destroy(photoMaterial);
+        }
+
+        private void FrameBanner(RectTransform page)
+        {
+            if (screen.y <= 0) return;
+            float edge = safe.yMax + page.offsetMax.y * scaler.scaleFactor;
+            banner.anchorMin = new Vector2(0, edge / screen.y);
+            banner.offsetMin = Vector2.zero;
+            banner.offsetMax = Vector2.zero;
+        }
+
+        internal void FitJoinShade(RectTransform shade)
+        {
+            joinShade = shade;
+            ExtendOverlays();
+        }
+
+        private void ExtendOverlays()
+        {
+            // Allow extra space on either side of an asymmetric cutout. The
+            // invitation remains centred within the same safe column as the menu.
+            float scale = scaler.scaleFactor;
+            float width = 2 * Mathf.Max(safe.center.x, screen.x - safe.center.x) / scale + 4;
+            float height = Mathf.Max(safe.yMin, screen.y - safe.yMax) / scale + 2;
+            var bleed = new Vector2(width - 780, 2 * height);
+            reveal.sizeDelta = bleed;
+            if (joinShade) joinShade.sizeDelta = bleed;
+            victory.sizeDelta = new Vector2(Mathf.Min(width, 1050) - 780, 0);
+            victoryClip.padding = new Vector4(0, 0, 0, -height);
+            foreach (Transform panel in panels[2])
+            {
+                if (panel.Find("BackgroundGradient") is RectTransform gradient)
+                    gradient.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, width);
+            }
         }
 
         private void FitScreen()
@@ -132,26 +228,14 @@ namespace CannibalCafe.SpeedEating
                 panel.anchoredPosition = Vector2.zero;
                 panel.sizeDelta = new Vector2(780, safe.height / scale);
             }
-            float header = 540 + .48f * Mathf.Max(0, safe.height / scale - 1593);
-            welcome.offsetMax = new Vector2(0, -header);
-            banner.anchorMin = new Vector2(0, (safe.yMax - header * scale) / screen.y);
-            banner.offsetMin = Vector2.zero;
-            banner.offsetMax = Vector2.zero;
-            // The chat gradient can extend past the controls, including when a
-            // tablet or a desktop window has space on either side. Its cover must
-            // reach at least as far, without stretching the profile or its timer.
-            float fullWidth = 2 * Mathf.Max(safe.center.x, screen.x - safe.center.x) / scale + 4;
-            float overscan = Mathf.Max(safe.yMin, screen.y - safe.yMax) / scale + 2;
-            reveal.sizeDelta = new Vector2(fullWidth - 780, 2 * overscan);
-            // Extend the winning portrait to the sides on short phones and under
-            // the cutout. Keep the title and the return button inside the safe area.
-            victory.sizeDelta = new Vector2(Mathf.Min(fullWidth, 1050) - 780, 0);
-            victoryClip.padding = new Vector4(0, 0, 0, -overscan);
-            foreach (Transform panel in panels[2])
-            {
-                if (panel.Find("BackgroundGradient") is RectTransform gradient)
-                    gradient.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, fullWidth);
-            }
+            // Compact crops on the password and sign-up pages keep the fields
+            // above the soft keyboard and make room for their persistent labels.
+            float extra = Mathf.Max(0, safe.height / scale - 1593);
+            welcome.offsetMax = Vector2.down * (540 + .48f * extra);
+            login.offsetMax = Vector2.down * (360 + .42f * extra);
+            create.offsetMax = Vector2.down * (184 + .32f * extra);
+            FrameBanner(activeForm ? activeForm : welcome);
+            ExtendOverlays();
         }
     }
 }

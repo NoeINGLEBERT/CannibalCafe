@@ -63,7 +63,7 @@ namespace CannibalCafe.SpeedEating
                 var row = UnityEngine.Object.Instantiate(contact, contacts.content).transform;
                 CafeMotion.Bind(row);
                 CafeMotion.Rise(row, delay += .052f, 0, .89f, .35f, bounce: true);
-                Portrait(row, person);
+                Portrait(row, person, thumbnail: true);
                 Label(row, "Name", person.FullName);
                 Label(row, "Archetype", person.trait + " " + person.occupation);
                 if (cooldown) At<Image>(row, "OrderIcon").sprite = locked;
@@ -94,6 +94,11 @@ namespace CannibalCafe.SpeedEating
             // Hide the rows behind it without resetting the ScrollRect position.
             list.alpha = show ? 0 : 1;
             skip.interactable = list.interactable = list.blocksRaycasts = !show;
+        }
+
+        internal void Back()
+        {
+            if (popup.gameObject.activeInHierarchy) ShowPopup(false);
         }
 
         void Submit(int index)

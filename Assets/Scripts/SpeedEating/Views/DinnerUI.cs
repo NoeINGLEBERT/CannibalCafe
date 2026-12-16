@@ -56,7 +56,7 @@ namespace CannibalCafe.SpeedEating
         }
 
         // Portraits can arrive from the room. Keep a malformed index from blocking a phase.
-        internal static void Portrait(Transform parent, DatingProfile profile)
+        internal static void Portrait(Transform parent, DatingProfile profile, bool thumbnail = false)
         {
             var renderer = At<PortraitRenderer>(parent, "Portrait");
             renderer.gameObject.SetActive(profile != null);
@@ -70,6 +70,7 @@ namespace CannibalCafe.SpeedEating
                 renderer.Render(default, PortraitRenderMode.Default);
                 Debug.LogWarning("Invalid portrait indices, showing the default portrait.");
             }
+            if (thumbnail) CafeThumbnail.Bind(renderer);
         }
     }
 }

@@ -58,6 +58,9 @@ namespace CannibalCafe.SpeedEating
                         turns.Add(new AiChatMessage { senderIndex = 1, text = answer });
                     }
                     Check(turns[5].text.Contains(cast[1].age.ToString()), "remember age");
+                    Check(new[] { "Jungle", "Blondie", "Prince", "Nina Simone", "Chet Baker", "Sade" }
+                        .Any(name => turns[7].text.IndexOf(name, StringComparison.OrdinalIgnoreCase) >= 0),
+                        "give a concrete music recommendation");
                     foreach (string prompt in new[] { "What do you like doing after work?", "Coffee after work?" })
                     {
                         var question = new AiChatMessage { senderIndex = 0, text = prompt };
