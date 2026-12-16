@@ -187,6 +187,28 @@ class SpeedEatingTests(unittest.TestCase):
         request = request_for("speed-reply", self.reply, "local")
         self.assertNotIn("my_previous_answer", request["messages"][1]["content"])
 
+    def test_lost_items_wait_for_their_owner_to_report_recovery(self):
+        self.memory["messages"] = [{"senderIndex": 4, "text": "I lost my ticket at the station."}]
+        self.reply["memories"].append({
+            "a": 3, "b": 2, "aName": "Alex 3", "bName": "Alex 2",
+            "messages": [{"senderIndex": 3, "text": "I misplaced my yellow umbrella on the bus."},
+                         {"senderIndex": 2, "text": "I found my umbrella."}]})
+        self.reply["history"] = [{"senderIndex": 3, "text": "I lost a silver watch on my way home. Lunch?"}]
+        for line in ("Bring that umbrella", "Wear the silver watch", "show me your watch"):
+            with self.subTest(line=line), self.assertRaises(Invalid):
+                read_output("speed-reply", self.reply, result([line]))
+        for line in ("bring your ticket", "bring your watch if you find it", "bring another umbrella"):
+            self.assertEqual(read_output("speed-reply", self.reply, result([line]))["lines"], [line])
+        self.reply["history"].append({"senderIndex": 3, "text": "I finally found it!"})
+        self.assertEqual(read_output("speed-reply", self.reply, result(["wear your watch"]))["lines"],
+                         ["wear your watch"])
+        self.reply["bubbles"] = 2
+        with self.assertRaises(Invalid):
+            read_output("speed-reply", self.reply, result(["yes", "carry your umbrella"]))
+        self.reply["history"].append({"senderIndex": 3, "text": "My umbrella turned up."})
+        pair = ["take your umbrella", "it might rain"]
+        self.assertEqual(read_output("speed-reply", self.reply, result(pair))["lines"], pair)
+
     def test_simulated_dates_preserve_each_writers_case(self):
         self.partner["primary"] = "Overly formal"
         date = {"speaker": self.speaker, "partner": self.partner, "memories": []}

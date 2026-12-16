@@ -395,7 +395,7 @@ def anchor_for(text):
     match = re.search(r"\b(?:named|called|name is)\s+([^\W\d_][\w'-]{1,28})\b", text, re.I)
     if match:
         return match[1]
-    match = re.search(r"\bi (?:lost|forgot|left|play|love|enjoy|miss|collect|bought) (?:my |an? |the )?"
+    match = re.search(r"\bi (?:lost|misplaced|forgot|left|play|love|enjoy|miss|collect|bought) (?:my |an? |the )?"
                       r"([^\W\d_]+(?: [^\W\d_]+){0,3}?)(?: (?:at|in|by|on|with|for|near|when|every|after|"
                       r"yesterday|last|this|and|but)\b|[.!?,]|$)", text, re.I)
     if match:
@@ -403,6 +403,43 @@ def anchor_for(text):
         if len(word) >= 3 and word.casefold() not in ("you", "them", "me", "her", "him", "that", "there", "too"):
             return word
     return None
+
+
+def missing_items(data):
+    """Track only explicit statements by this partner, including later corrections."""
+    partner = data["partner"]["index"]
+    missing = {}
+    for rows in [m["messages"] for m in shared_dates(data)] + [data["history"]]:
+        for row in rows:
+            if row["senderIndex"] != partner:
+                continue
+            for sentence in re.split(r"[.!?;]|\bbut\b", row["text"].casefold()):
+                loss = re.search(r"\bi (?:lost|misplaced)\b", sentence)
+                if loss and (item := anchor_for(sentence[loss.start():].strip())):
+                    missing.pop(item, None)
+                    missing[item] = True
+                recovery = re.search(r"\bi(?:'ve|’ve| have)? (?:finally |just )?(?:found|recovered|got back)\b|"
+                                     r"\bi got .{1,40} back\b|\b(?:it|[\w'-]+) (?:finally )?turned up\b", sentence)
+                if recovery and missing:
+                    if re.search(r"\bit\b", sentence[recovery.start():]):
+                        missing.pop(next(reversed(missing)))
+                    else:
+                        for item in list(missing):
+                            if re.search(r"\b" + re.escape(item) + r"\b", sentence):
+                                missing.pop(item)
+    return missing
+
+
+def validate_possession(payload, line):
+    # Ask the model for another generation, never change the words of the reply.
+    if not re.search(r"\b(?:bring|wear|pack|carry|take|show me)\b", line, re.I):
+        return
+    for item in missing_items(payload):
+        name = re.escape(item)
+        if re.search(r"\b(?:if|when|once|unless)\b.{0,50}\b(?:find|found|recover|turns up)\b", line, re.I):
+            continue
+        require(not re.search(r"\b(?:bring|wear|pack|carry|take|show me) (?:me )?(?:that|the|your) "
+                              r"(?:[\w'-]+ ){0,3}" + name + r"\b", line, re.I))
 
 
 def recall_anchor(data):
@@ -699,6 +736,7 @@ def clean_texts(op, payload, lines):
         require("**" not in line and "___" not in line)
         if op == "speed-reply":
             line = date_text(role, line)
+            validate_possession(payload, line)
             if already_reunited(payload):
                 # The speaker may omit all punctuation. Catch a repeated
                 # question even when it begins with the name of the subject.
