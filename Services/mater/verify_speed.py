@@ -1,6 +1,7 @@
 """Fictional 60-second date against the deployed relay or a temporary loopback instance."""
 import argparse
 import asyncio
+import re
 import statistics
 
 from verify import GameApi, VerificationError, success
@@ -50,8 +51,11 @@ def check(base):
             "secondsLeft": 60 - 11 * i}, 1)
         history.append({"senderIndex": 0, "text": result[0]})
         timings.append(ms)
-        if i == 4 and "scarf" not in result[0].lower():
-            raise VerificationError("Le personnage a oublié l'écharpe de Sam.")
+        if i == 4:
+            answer = result[0].lower()
+            quoted = "sam said “i left my blue scarf at the jazz club.”" in answer
+            if "scarf" not in answer or (not quoted and re.search(r"\b(?:you|yours?|my|mine|ours?)\b", answer)):
+                raise VerificationError("L'écharpe doit rester attribuée à Sam.")
     generate("speed-date", {"speaker": speaker, "partner": partner, "memories": []}, 4)
     print("SMS median", round(statistics.median(timings)), "ms, max", round(max(timings)), "ms")
 

@@ -159,6 +159,26 @@ class SpeedEatingTests(unittest.TestCase):
         self.assertIn("alex said", wrong["lines"][0])
         self.assertIn("split a tart", wrong["lines"][0])
 
+    def test_memory_cannot_give_another_dates_scarf_to_the_player(self):
+        memory = self.reply["memories"][0]
+        memory["bName"] = "Sam Fox"
+        memory["messages"][0]["text"] = "I left my blue scarf at the jazz club."
+        self.reply["history"] = [{"senderIndex": 3, "text": "What did Sam forget?"}]
+
+        def recall(line):
+            return read_output("speed-reply", self.reply, result([line]))["lines"][0]
+
+        for line in ("That blue scarf of yours. Still sitting on that booth chair.", "Your blue scarf.",
+                     "It was my scarf.", "I lost the blue scarf", "That scarf is ours.", "Mine. A scarf."):
+            with self.subTest(line=line):
+                self.assertEqual(recall(line), "sam said “i left my blue scarf at the jazz club.”")
+        self.assertEqual(recall("They left a blue scarf."), "they left a blue scarf.")
+        memory["messages"][0]["text"] += " Near the stage." * 7
+        clipped = recall("Your blue scarf.")
+        self.assertTrue(clipped.startswith("sam said “i left my blue scarf"))
+        self.assertTrue(clipped.endswith("…”"))
+        self.assertLessEqual(len(clipped), 140)
+
     def test_rejects_leaked_roles_foreign_memories_and_unsupported_options(self):
         stranger = dict(self.memory, a=5)
         for changes in ({"partner": self.partner}, {"partner": self.speaker["profile"]},

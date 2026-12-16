@@ -359,13 +359,16 @@ def ground_recall(payload, line):
     # Keep grounded answers. If the model denies knowing this person or confuses the
     # current player with the author, quote the relevant text instead of improvising.
     common = set.union(*(words(q) for q in quotes)) & words(line)
-    if common and not re.search(r"\b(?:you|your|mine|never met|don't know|no idea)\b", line, re.I):
+    ungrounded = re.search(
+        r"\b(?:you|yours?|my|mine|ours?|i (?:left|forgot|lost)|never met|don['’]t know|no idea)\b", line, re.I)
+    if common and not ungrounded:
         return line
     question = words(history[-1]["text"])
     quote = max(reversed(quotes), key=lambda q: len(words(q) & question))
-    name = date.split()[0]
-    if len(quote) + len(name) > 125:
-        return line
+    name = date.split()[0][:32]
+    space = 140 - len(name) - len(' said “”')
+    if len(quote) > space:
+        quote = quote[:space - 1].rstrip() + "…"
     return f'{name} said “{quote}”'
 
 
