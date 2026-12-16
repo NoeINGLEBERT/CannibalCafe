@@ -9,12 +9,16 @@ namespace CannibalCafe.SpeedEating
         private readonly DinnerView view;
         private SeatUpdate state;
         private DatingProfile[] roster;
-        private bool submitted;
+        private bool submitted, recorded;
+        private readonly Action<int, bool> completed;
+        private int dates, assigned = -1;
         public Stage Phase => state?.phase ?? Stage.Lobby;
 
-        public DinnerClient(DinnerView view, Action leave, Func<int, Intent, int, string, bool> send)
+        public DinnerClient(DinnerView view, Action leave, Func<int, Intent, int, string, bool> send,
+            Action<int, bool> completed = null)
         {
             this.view = view;
+            this.completed = completed;
             view.Leave = () =>
             {
                 if (Phase == Stage.Lobby || Phase == Stage.Victory) leave();
@@ -61,6 +65,9 @@ namespace CannibalCafe.SpeedEating
             state = null;
             submitted = false;
             roster = null;
+            assigned = -1;
+            dates = 0;
+            recorded = false;
             view.Hide();
         }
 
@@ -94,7 +101,7 @@ namespace CannibalCafe.SpeedEating
                     if (update.profile != -1) return false;
                     break;
                 case Stage.Reservation:
-                    if (!ValidId(update.profile)) return false;
+                    if (!ValidId(update.profile) || update.voice?.Length > 94) return false;
                     break;
                 case Stage.Reveal:
                 case Stage.Chat:
@@ -122,6 +129,15 @@ namespace CannibalCafe.SpeedEating
             if (state != null && update.version < state.version) return;
             if (!update.sync && state != null && update.version == state.version &&
                 Phase != Stage.Lobby && Phase != Stage.Reservation) return;
+            // A resume snapshot repeats the current phase. Count each chat and
+            // each completed dinner exactly once, even if the player reconnects.
+            if (update.phase == Stage.Reservation) assigned = update.profile;
+            if (update.phase == Stage.Chat && state?.version != update.version) dates++;
+            if (update.phase == Stage.Victory && !recorded && assigned >= 0)
+            {
+                recorded = true;
+                completed?.Invoke(dates, update.profile == assigned);
+            }
             state = update;
             submitted = state.waiting;
             if (Phase == Stage.Reservation || state.sync) roster = state.roster;
@@ -132,7 +148,7 @@ namespace CannibalCafe.SpeedEating
             {
                 case Stage.Lobby:
                 case Stage.Reservation:
-                    view.Lobby(state.completed, state.ready, state.seat, profile);
+                    view.Lobby(state.completed, state.ready, state.seat, profile, state.voice);
                     break;
                 case Stage.Reveal:
                 case Stage.Chat:

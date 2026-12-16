@@ -4,8 +4,6 @@ Shader "UI/Cannibal Cafe/Surface"
     {
         [PerRendererData] _MainTex ("Sprite Texture", 2D) = "white" {}
         _Accent ("Focus ink", Color) = (0.851,0.165,0.251,1)
-        _Lens ("Lens", Vector) = (0,0,1,0)
-        _Light ("Light", Vector) = (0.5,0.5,0,0)
         _StencilComp ("Stencil Comparison", Float) = 8
         _Stencil ("Stencil ID", Float) = 0
         _StencilOp ("Stencil Operation", Float) = 0
@@ -41,7 +39,7 @@ Shader "UI/Cannibal Cafe/Surface"
             #pragma fragment frag
             #pragma multi_compile_local _ UNITY_UI_CLIP_RECT
             #pragma multi_compile_local _ UNITY_UI_ALPHACLIP
-            #pragma multi_compile_local _ CAFE_PHOTO CAFE_THUMBNAIL
+            #pragma multi_compile_local _ CAFE_THUMBNAIL
             #include "UnityCG.cginc"
             #include "UnityUI.cginc"
 
@@ -65,7 +63,7 @@ Shader "UI/Cannibal Cafe/Surface"
             };
 
             sampler2D _MainTex;
-            float4 _ClipRect, _Lens, _Light;
+            float4 _ClipRect;
             half4 _Accent;
 
             Varyings vert(Vertex input)
@@ -79,24 +77,6 @@ Shader "UI/Cannibal Cafe/Surface"
                 o.shape = input.shape;
                 o.color = input.color;
                 return o;
-            }
-
-            half4 photograph(float2 uv)
-            {
-                // A slow camera move, with a shallower layer for the raised fibres.
-                // All coordinates are periodic and stay within the original photo.
-                float2 p = (uv - .5) * _Lens.z + .5 + _Lens.xy;
-                half depth = tex2D(_MainTex, p).r;
-                p -= _Lens.xy * (.105 * smoothstep(.015, .42, depth));
-                half4 film = tex2D(_MainTex, p);
-                float2 d = (p - _Light.xy) * float2(1, 1.77778);
-                half falloff = exp2(-9 * dot(d,d));
-                half shine = smoothstep(.065, .6, film.r + .4 * film.g);
-                half intensity = falloff * (.53 + .34 * _Lens.w);
-                // Only the veins catch a moving highlight. Shadows stay dark.
-                film.rgb *= .93 + intensity * half3(.88,.52,.45) + .1 * _Lens.w;
-                film.rgb += shine * intensity * half3(.105,.034,.027);
-                return film;
             }
 
             half4 contour(float2 p, float4 shape, half4 ink)
@@ -148,9 +128,7 @@ Shader "UI/Cannibal Cafe/Surface"
 
             half4 frag(Varyings input) : SV_Target
             {
-                #ifdef CAFE_PHOTO
-                    half4 c = input.color * photograph(input.uv);
-                #elif defined(CAFE_THUMBNAIL)
+                #ifdef CAFE_THUMBNAIL
                     half4 c = input.color * thumbnail(input.uv, input.shape.xy);
                 #else
                     half4 c = contour(input.uv, input.shape, input.color);

@@ -17,6 +17,7 @@ namespace CannibalCafe.SpeedEating
             {
                 Random.InitState(314159);
                 var catalog = Resources.Load<DatingCatalog>("DatingCatalog");
+                ConversationChecks.Run(catalog);
                 var jokers = Lines(catalog.jokerPrompts);
                 var wishes = Lines(catalog.lookingForPrompts);
                 var jobs = Lines(catalog.occupations).Skip(1).Select(line => line.Split(','))

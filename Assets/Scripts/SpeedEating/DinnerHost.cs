@@ -25,6 +25,7 @@ namespace CannibalCafe.SpeedEating
         public int[] choices;
         public DatingProfile[] roster;
         public int profile = -1;
+        public string voice;
         public Receipt[] receipts;
         public bool sync, waiting;
         public int vote;
@@ -42,7 +43,8 @@ namespace CannibalCafe.SpeedEating
         private readonly DatingProfile[] profiles = new DatingProfile[DinnerMatch.Population];
         private readonly List<AiConversation> memory = new List<AiConversation>();
         private readonly AiConversation[] live = new AiConversation[2];
-        private readonly bool[] typing = new bool[2];
+        private readonly bool[] typing = new bool[2], writing = new bool[2];
+        private readonly int[] lastSignal = new int[2];
         private readonly List<ChatNote>[] recent = { new(), new() };
         private readonly Func<int> server;
         private readonly Action<int, int, bool> indicate;
@@ -57,6 +59,7 @@ namespace CannibalCafe.SpeedEating
         public Stage Phase => match.Phase;
 #if CANNIBALCAFE_TEST_PLAYER
         internal int GuestProfile => match.Humans[1];
+        internal bool Rehearse { get; set; }
 #endif
 
         public DinnerHost(MonoBehaviour runner, OpenRouterChat relay, Func<int> time, Action lockRoom,
@@ -128,8 +131,13 @@ namespace CannibalCafe.SpeedEating
                     if (!string.IsNullOrWhiteSpace(text) && text.Length <= 280)
                         Speak(seat, text.Trim());
                     break;
-                case Intent.Typing when Phase == Stage.Chat && live[seat] == null:
-                    indicate?.Invoke(1 - seat, version, value == 1);
+                case Intent.Typing when Phase == Stage.Chat:
+                    if (live[seat] == null) indicate?.Invoke(1 - seat, version, value == 1);
+                    else
+                    {
+                        writing[seat] = value == 1;
+                        lastSignal[seat] = now;
+                    }
                     break;
             }
         }
@@ -148,7 +156,7 @@ namespace CannibalCafe.SpeedEating
                 {
                     if (live[i]?.messages.Count > 0) Remember(live[i]);
                     live[i] = null;
-                    typing[i] = false;
+                    typing[i] = writing[i] = false;
                     recent[i].Clear();
                 }
             }
@@ -169,7 +177,11 @@ namespace CannibalCafe.SpeedEating
                     a = a, b = b, aName = profiles[a].FullName, bName = profiles[b].FullName,
                     messages = new List<AiChatMessage>()
                 };
-                if (random.Next(2) == 0) runner.StartCoroutine(Reply(i, match.Version));
+                bool starts = random.Next(2) == 0;
+#if CANNIBALCAFE_TEST_PLAYER
+                starts |= Rehearse;
+#endif
+                if (starts) runner.StartCoroutine(Reply(i, match.Version));
             }
         }
 
@@ -190,6 +202,7 @@ namespace CannibalCafe.SpeedEating
                 {
                     case Stage.Reservation:
                         update.profile = match.Humans[i];
+                        update.voice = ai.Voice(update.profile);
                         update.roster = profiles;
                         break;
                     case Stage.Reveal:
@@ -222,6 +235,7 @@ namespace CannibalCafe.SpeedEating
 
         private void Speak(int seat, string text)
         {
+            writing[seat] = false;
             Line(seat, text, true);
             if (live[seat] == null)
             {
@@ -232,55 +246,99 @@ namespace CannibalCafe.SpeedEating
             if (!typing[seat]) runner.StartCoroutine(Reply(seat, match.Version));
         }
 
+        private bool Writing(int seat) => writing[seat] && unchecked(time() - lastSignal[seat]) < 2600;
+
         private IEnumerator Reply(int seat, int version)
         {
             typing[seat] = true;
             AiConversation chat = live[seat];
-            do
+            bool Active() => match.Version == version && unchecked(match.Deadline - time()) > 0;
+            try
             {
-                int started = time();
-                var history = chat.messages.ToArray();
-                // Allow small bursts of texts to arrive before asking for a single reply.
-                int quiet = history.Length == 0 ? random.Next(500, 1400) : random.Next(270, 510);
-                while (match.Version == version && unchecked(time() - started) < quiet) yield return null;
-                if (match.Version != version) yield break;
-                if (chat.messages.Count != history.Length) continue;
-                if (unchecked(match.Deadline - time()) < 950) break;
-                string answer = null;
-                yield return ai.Reply(chat.b, chat.a, history, memory.ToArray(), result => answer = result,
-                    unchecked(match.Deadline - time()) / 1000f);
-
-                if (match.Version != version) yield break;
-                if (string.IsNullOrWhiteSpace(answer)) break;
-
-                if (chat.messages.Count != history.Length) continue;
-                string previous = history.LastOrDefault()?.text ?? "";
-                int read = quiet + random.Next(240, 680) + Math.Min(previous.Length * 19, 1700);
-                int total = (int)(1000 * SpeedEatingAI.TypingSeconds(answer, previous));
-                int finish = Math.Min(unchecked(match.Deadline - started) - 120,
-                    Math.Max(total, Math.Max(read, unchecked(time() - started)) + 690));
-                int pulse = read;
-                while (match.Version == version && unchecked(time() - started) < finish)
+                while (Active())
                 {
-                    if (chat.messages.Count != history.Length) break;
-                    int elapsed = unchecked(time() - started);
-                    if (!paused && elapsed >= pulse)
-                    {
-                        indicate?.Invoke(seat, version, true);
-                        pulse = elapsed + 1650;
-                    }
-                    yield return null;
-                }
-                if (match.Version != version || unchecked(time() - match.Deadline) >= 0) yield break;
+                    int count = chat.messages.Count;
+                    bool opening = count == 0;
+                    int started = time();
+                    int quiet = opening ? ConversationRhythm.WaitBeforeOpening(random) : random.Next(430, 890);
+                    // Give a player the floor. A new burst replaces the draft
+                    // immediately, even during the initial silent hesitation.
+                    while (Active() && chat.messages.Count == count &&
+                           (paused || unchecked(time() - started) < quiet || Writing(seat)))
+                        yield return null;
+                    if (!Active() || unchecked(match.Deadline - time()) < 1000) yield break;
+                    if (chat.messages.Count != count) continue;
 
-                // A new message, including one racing an opener, supersedes the pending draft.
-                indicate?.Invoke(seat, version, false);
-                if (chat.messages.Count != history.Length) continue;
-                chat.messages.Add(new AiChatMessage { senderIndex = chat.b, text = answer });
-                Line(seat, answer, false);
-                break;
-            } while (true);
-            typing[seat] = false;
+                    var history = chat.messages.ToArray();
+                    string[] answers = null;
+                    int requested = time();
+                    double chance = random.NextDouble();
+#if CANNIBALCAFE_TEST_PLAYER
+                    if (Rehearse) chance = 0;
+#endif
+                    yield return ai.Draft(chat.b, chat.a, history, memory.ToArray(), lines => answers = lines,
+                        unchecked(match.Deadline - time()) / 1000f, chance);
+                    while (paused && Active()) yield return null;
+                    if (!Active() || answers == null) yield break;
+                    if (chat.messages.Count != count) continue;
+
+                    for (int part = 0; part < answers.Length; ++part)
+                    {
+                        string answer = answers[part];
+                        int left = unchecked(match.Deadline - time());
+                        if (string.IsNullOrWhiteSpace(answer) || left < (part == 0 ? 830 : 2800)) yield break;
+                        if (part != 0 && Writing(seat)) yield break;
+                        string previous = part == 0 ? history.LastOrDefault()?.text ?? "" : "";
+                        int read = part != 0 ? random.Next(390, 820) : opening ? random.Next(170, 500)
+                            : random.Next(210, 510) + Math.Min(previous.Length * 17, 1480);
+                        int typed = (int)(1000 * SpeedEatingAI.TypingSeconds(answer, previous));
+                        int lag = part == 0 ? unchecked(time() - requested) : 0;
+                        int compose = Math.Max(opening ? 1950 : 880, Math.Min(opening ? 5650 : 7300,
+                            typed - Math.Min(1200, lag) - Math.Min(read, 1000)));
+                        // A follow-up is the end of the thought already being
+                        // typed. Avoid another full reading/thinking delay.
+                        if (part > 0) compose = Math.Min(3150, Math.Max(880, (int)(typed * .49f)));
+                        int duration = Math.Min(left - 100, read + compose);
+                        int pulse = Math.Min(read, duration - 640);
+                        int begin = time();
+                        bool signaled = false;
+                        while (Active() && chat.messages.Count == count)
+                        {
+                            if (paused) { yield return null; continue; }
+                            if (Writing(seat) && (opening || part > 0)) break;
+                            int elapsed = unchecked(time() - begin);
+                            if (elapsed >= duration) break;
+                            if (elapsed >= pulse)
+                            {
+                                indicate?.Invoke(seat, version, true);
+                                signaled = true;
+                                pulse = elapsed + 1650;
+                            }
+                            yield return null;
+                        }
+                        if (!Active()) yield break;
+                        if (signaled) indicate?.Invoke(seat, version, false);
+                        if (chat.messages.Count != count) break;
+                        if (Writing(seat) && (opening || part > 0)) yield break;
+
+                        // Only delivered bubbles belong in memory and resync.
+                        chat.messages.Add(new AiChatMessage { senderIndex = chat.b, text = answer });
+                        count++;
+#if CANNIBALCAFE_TEST_PLAYER
+                        // Only aggregate timing and known test markers. Don't log a player's text.
+                        bool recalled = answer.IndexOf(seat == 0 ? "notebook" : "Hazel", StringComparison.OrdinalIgnoreCase) >= 0;
+                        int elapsedMs = DinnerMatch.ChatSeconds * 1000 - unchecked(match.Deadline - time());
+                        Debug.Log($"DINNER PROBE AI seat={seat} partner={chat.b} opener={opening} ms={elapsedMs} part={part + 1} recall={recalled}");
+#endif
+                        Line(seat, answer, false);
+                    }
+                    if (chat.messages.Count == count) yield break;
+                }
+            }
+            finally
+            {
+                if (match.Version == version) typing[seat] = false;
+            }
         }
 
         private void Remember(AiConversation conversation)

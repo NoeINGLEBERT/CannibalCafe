@@ -62,7 +62,7 @@ namespace CannibalCafe.SpeedEating
             this.menu = menu;
             this.relay = relay;
             connection = new DinnerConnection(transform, () => Leave(null));
-            client = new DinnerClient(view, () => Leave(null), Send);
+            client = new DinnerClient(view, () => Leave(null), Send, menu.Completed);
             PhotonNetwork.KeepAliveInBackground = GraceSeconds;
         }
 
@@ -70,7 +70,7 @@ namespace CannibalCafe.SpeedEating
         {
             account = id;
             nickname = displayName;
-            menu.Show(id);
+            menu.Show(id, nickname);
             Connect();
         }
 
@@ -374,7 +374,7 @@ namespace CannibalCafe.SpeedEating
             menu.SetBusy(false);
             if (account != null)
             {
-                menu.Show(account);
+                menu.Show(account, nickname);
                 if (exitReason != null) menu.Notice(exitReason);
             }
             exitReason = null;

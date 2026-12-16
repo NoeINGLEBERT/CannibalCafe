@@ -114,7 +114,7 @@ namespace CannibalCafe.SpeedEating
             playedClink = false;
         }
 
-        public void Lobby(int completed, bool[] ready, int localSeat, DatingProfile mine)
+        public void Lobby(int completed, bool[] ready, int localSeat, DatingProfile mine, string voice = null)
         {
             Show(lobby);
             target = Mathf.Clamp01((float)completed / DinnerMatch.Population);
@@ -145,7 +145,7 @@ namespace CannibalCafe.SpeedEating
                 : (agreedHere ? "Withdraw" : "Consent");
             Label(consent.transform, "ButtonText", text).color = agreedHere ? Ink : Red;
 
-            if (reserved) profile.Show(mine);
+            if (reserved) profile.Show(mine, voice);
             else profile.Hide();
         }
 

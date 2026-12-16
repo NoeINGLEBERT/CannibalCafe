@@ -2,6 +2,8 @@ using System;
 using System.Linq;
 using System.Text.RegularExpressions;
 using static CannibalCafe.SpeedEating.DatingCatalog;
+using static CannibalCafe.SpeedEating.TextingVoice;
+using static CannibalCafe.SpeedEating.ConversationMemory;
 
 namespace CannibalCafe.SpeedEating
 {
@@ -9,30 +11,68 @@ namespace CannibalCafe.SpeedEating
     // histories as the model, with a different rhythm for each person at the table.
     internal static class LocalDialogue
     {
-        public static string[] Answers(DatingCharacter actor)
+        static readonly Regex BreaksRole = new(
+            @"\b(?:a[n]? (?:bot|robot|ai|artificial intelligence|language model|chatbot)|as (?:a[n]? )?(?:ai|chatgpt)|i am human|i['’]?m human|system prompt|player character)\b",
+            RegexOptions.IgnoreCase);
+
+        internal static bool Fits(string prompt, string proposal)
+        {
+            if (string.IsNullOrWhiteSpace(proposal) || proposal.Length < 9 || proposal.Length > 92 ||
+                proposal.Contains("___") || proposal.EndsWith("...") || proposal.EndsWith("…") ||
+                proposal.StartsWith(prompt, StringComparison.OrdinalIgnoreCase) || BreaksRole.IsMatch(proposal))
+                return false;
+            string words = ConversationMemory.Normal(proposal);
+            // A one-word completion can meet the character budget yet give
+            // the other player nothing concrete to pick up on.
+            if (words.Split(' ').Length < 3) return false;
+            if (Regex.IsMatch(words, @"\b(?:the|but|that|an|and|because|will|could|would|should|of|my|their|your|it should|they are|you are)$"))
+                return false;
+            if (Regex.IsMatch(words, @"^(?:and|i (?:totally |completely )?(?:agree|disagree)|(?:totally |strongly |completely )?(?:agree|disagree)|yes i do|no i don t|it depends|i don t know|no idea)\b"))
+                return false;
+            if (prompt.EndsWith(" that", StringComparison.OrdinalIgnoreCase) && words.StartsWith("that ")) return false;
+            // Keep the heading and completion readable as a single thought.
+            if (prompt is "I'm looking for" or "I'm weirdly attracted to" or "My ideal date involves")
+                return !Regex.IsMatch(words, @"^(?:when|if|who|that|to|is)\b");
+            if (prompt is "I want someone who" or "I'm the type of texter who")
+                return !Regex.IsMatch(words, @"^(?:you|i|someone|who|that|a|an)\b");
+            if (prompt is "Together, we could" or "Instead of drinks, let's")
+                return !Regex.IsMatch(words, @"^(?:i|we|you|to|let s|a|an)\b") && !words.EndsWith(" together");
+            if (prompt is "Two truths and a lie")
+                return Regex.Split(proposal, @"[,|;\n]").Count(piece => !string.IsNullOrWhiteSpace(piece)) >= 3;
+            return true;
+        }
+
+        public static string[] Answers(DatingCharacter actor, string[] generated = null)
         {
             var p = actor.Profile;
             string Answer(int slot)
             {
                 string subject = actor.Subjects[slot];
                 string prompt = p.prompts[slot];
+                if (prompt is "I'm the type of texter who" or "My texting style is best described as")
+                    return TextingAnswer(actor, prompt.StartsWith("I'm"));
+                // Leave enough room to read a complete thought in the 30-second
+                // reveal. Never cut the model off in the middle of a sentence.
+                string proposal = generated?[slot]?.Trim();
+                if (prompt == "My love language is") return Gesture(actor);
+                // A debate needs a proposition. A model sometimes takes
+                // "Do you agree..." as a request to answer the question.
+                bool proposition = subject.EndsWith(".", StringComparison.Ordinal) &&
+                                   prompt.EndsWith(" that", StringComparison.OrdinalIgnoreCase);
+                if (!proposition && Fits(prompt, proposal)) return proposal;
                 if (slot == 2) return DatePreference(prompt, subject);
                 if (subject.Length == 0)
                     return prompt switch
                     {
-                        "Two truths and a lie" => $"I'm {p.age}, I hate naps, I've never burnt toast",
-                        "My love language is" => Gesture(actor),
-                        "I have the same energy as" => Bold(actor) ? "the last song at a wedding" : "a cat in a sunbeam",
-                        "I'm the type of texter who" => Bold(actor) ? "hits send before checking the name" : "rewrites a two-word reply",
-                        _ => actor.Primary switch
+                        "Two truths and a lie" => ((p.age + p.index) % 4) switch
                         {
-                            "Lowercase only" => "a whisper, even on a good day",
-                            "Overly formal" => "a handwritten letter with impressive delivery speed",
-                            "Text faces instead of emojis" => "an old chatroom with surprisingly good manners :)",
-                            "Overuse emojis" => "a tiny picture book with the odd plot twist",
-                            "Frequent misspelling" => "typing on a moving bus",
-                            _ => Bold(actor) ? "a voice note someone cut into pieces" : "three drafts and a brave little send"
-                        }
+                            0 => "I can juggle, I've slept on a roof, I hate chocolate",
+                            1 => "I've won a pie, I speak Welsh, I once dated a twin",
+                            2 => "I cut my own hair, I sing bass, I own a canoe",
+                            _ => "I can waltz, my first job was a clown, I never nap"
+                        },
+                        "I have the same energy as" => Bold(actor) ? "the last song at a wedding" : "a cat in a sunbeam",
+                        _ => TextingAnswer(actor, false)
                     };
                 if (subject.EndsWith(".", StringComparison.Ordinal))
                 {
@@ -57,10 +97,11 @@ namespace CannibalCafe.SpeedEating
                     _ => hobby + Detail(actor, slot)
                 };
             }
-            return Enumerable.Range(0, 3).Select(i => Style(actor, Answer(i), i)).ToArray();
+            return Enumerable.Range(0, 3).Select(i => i == actor.StorySlot && actor.Topic != null
+                ? Story(actor) : Apply(actor, Answer(i), i)).ToArray();
         }
 
-        static bool Bold(DatingCharacter actor) => Regex.IsMatch(actor.Profile.trait,
+        internal static bool Bold(DatingCharacter actor) => Regex.IsMatch(actor.Profile.trait,
             "Bold|Smug|Boastful|Flattering|Passionate|Unhinged|Controlling|Sarcastic|Playful|Impulsive|Rude|Brash",
             RegexOptions.IgnoreCase);
 
@@ -81,7 +122,9 @@ namespace CannibalCafe.SpeedEating
 
         static string Gesture(DatingCharacter actor) => Bold(actor) ? "stealing a fry and giving you the last one" :
             Pick(new[] { "remembering your coffee order", "a warm plate when you get home late",
-                "a playlist for the ride home", "walking you to the bus in the rain" });
+                "a playlist for the ride home", "walking you to the bus in the rain",
+                "saving you the crispy corner of the lasagne", "warming your gloves on the radiator",
+                "bringing the book you mentioned three weeks ago", "peeling you an orange in one piece" });
 
         static string DatePreference(string prompt, string subject)
         {
@@ -132,6 +175,23 @@ namespace CannibalCafe.SpeedEating
             };
         }
 
+        // A nonempty reply can still dodge a request for a concrete example.
+        internal static bool MissedQuestion(string question, string answer)
+        {
+            if (string.IsNullOrWhiteSpace(answer) || BreaksRole.IsMatch(answer)) return true;
+            if (question.Contains('?') && Regex.IsMatch(answer,
+                    @"^(?:(?:oh no|oh|wow)[,.! ]+)?(?:that(?:'s| is) (?:actually |really |so |very )*(?:bad|good|nice|interesting|cool)|good question|i see|i get it|sure thing)\W*$",
+                    RegexOptions.IgnoreCase)) return true;
+            if (Regex.IsMatch(question, @"\b(?:cello|instrument|piano|guitar|violin|music)\b.*\bwhat do you play\b",
+                    RegexOptions.IgnoreCase) &&
+                Regex.IsMatch(answer, @"^(?:painting|drawing|cooking|reading|writing|baking)\b", RegexOptions.IgnoreCase))
+                return true;
+            if (!Regex.IsMatch(question, @"\b(?:(?:favo[u]?rite|which|a good|recommend a) (?:book|novel))\b",
+                    RegexOptions.IgnoreCase)) return false;
+            return Regex.IsMatch(answer.Trim(), @"^(?:(?:the |that |this )?[\p{L}'-]+ one|the one (?:about|with) .+|a good one|it depends|too many|you tell me)\W*$",
+                RegexOptions.IgnoreCase);
+        }
+
         public static string Reply(DatingCharacter actor, DatingProfile partner, AiChatMessage[] history,
             AiConversation[] memories)
         {
@@ -139,30 +199,21 @@ namespace CannibalCafe.SpeedEating
             int turn = history.Count(m => m.senderIndex == p.index);
             string last = history.LastOrDefault()?.text ?? "";
             bool Has(string words) => Regex.IsMatch(last, @"\b(?:" + words + @")\b", RegexOptions.IgnoreCase);
-            bool Said(string line) => history.Any(m => m.senderIndex == p.index &&
-                string.Equals(m.text, line, StringComparison.OrdinalIgnoreCase));
             string Choose(params string[] options)
             {
                 for (int i = 0; i < options.Length; i++)
                 {
-                    var candidate = Style(actor, options[(i + turn + p.index) % options.Length], turn + 3);
-                    if (!Said(candidate)) return candidate;
+                    string candidate = options[(i + turn + p.index) % options.Length];
+                    if (!Repeated(Apply(actor, candidate, turn + 3), p.index, history, memories))
+                        return candidate;
                 }
-                return Style(actor, "I'm starting to repeat myself", turn + 3);
+                return $"What about you, {partner.name}?";
             }
 
-            var previous = memories.LastOrDefault(m => m.a == partner.index || m.b == partner.index);
-            var reminder = previous?.messages.LastOrDefault(m => m.senderIndex == partner.index);
-            if (reminder != null && (history.Length == 0 || Has("remember|last time|earlier")))
-                return Choose($"You said “{Excerpt(reminder.text)}” last time. Still true?",
-                    $"I remember you saying “{Excerpt(reminder.text)}”");
-            if (history.Length == 0)
-                return Choose($"Hey {partner.name}. What made you smile today?",
-                    partner.occupation.EndsWith("unemployed", StringComparison.OrdinalIgnoreCase)
-                        ? "What would you do with a free afternoon?"
-                        : $"What's it like being {WithArticle(partner.occupation)}?",
-                    Bold(actor) ? "I'll go first. Best bad decision?" : "I almost let you say hi first",
-                    "I liked your answer about “" + Excerpt(partner.answers[0]) + "”");
+            var previous = memories.LastOrDefault(m => Pair(m, p.index, partner.index));
+            if (previous != null && Has("remember|last time|earlier"))
+                return ReturnTo(actor, partner, memories, true, history);
+            if (history.Length == 0) return Open(actor, partner, null, 2);
             foreach (var m in memories.Reverse())
             {
                 int id = m.a == p.index ? m.b : m.a;
@@ -172,9 +223,33 @@ namespace CannibalCafe.SpeedEating
                 if (detail != null) return $"{name} said “{Excerpt(detail.text)}”";
             }
 
-            var passion = actor.Subjects.Take(2).FirstOrDefault(s => !s.EndsWith(".") && s.Length > 0);
+            var passion = actor.Topic?.Interest;
             if (Has("how old|age")) return Choose($"I'm {p.age}. You?", $"{p.age}, as of my last birthday");
             if (Has("what's your name|who are you|your name")) return Choose($"It's {p.name}", $"{p.FullName}. Hi!");
+            // Stable preferences across both rounds when the model is unavailable.
+            int preference = (p.index + p.age) % 4;
+            if (Has("pets?|any animals|have a cat|have a dog"))
+            {
+                string[] pets = { "A greyhound called Socks. Terrible at fetch", "No pets. My neighbour's cat disagrees",
+                    "Just a very loud parrot", "I share a sleepy terrier with my brother" };
+                return pets[preference];
+            }
+            if (Has("what do you play|play an instrument|which instrument"))
+            {
+                if (passion?.StartsWith("Playing ") == true) return $"{passion.Substring(8)}. Fancy a duet?";
+                if (passion == "Jazz Music") return "A little trumpet. My neighbours would prefer less";
+                return Bold(actor) ? "Drums, badly. Want to start a terrible band?" : "Piano, mostly by ear";
+            }
+            if (Has("lost (?:something|anything)|ever (?:lose|lost)|misplaced"))
+                return Choose("A photo of my gran. I'd give anything to get it back",
+                    "My keys. Someone posted them back in a birthday card",
+                    "A suitcase in Nice. I still miss that coat");
+            if (Has("favourite book|favorite book|books?|novels?|what do you read") && !Has("book a table|book a room|book us"))
+                return Choose("The Hobbit. I reread it every winter", "Rebecca. I love a haunted house",
+                    "The Little Prince. My copy is mostly notes", "Dracula, for the travel tips");
+            if (actor.Topic != null && actor.Topic.Mentions(last) && !Has("recommend|music|any songs") &&
+                !Repeated(Apply(actor, actor.Topic.Answer, turn + 3), p.index, history, memories))
+                return actor.Topic.Answer;
             if (Has("coffee|drinks|tomorrow|meet up|go out"))
                 return Choose(Bold(actor) ? "I'll pick the place. Six?" : "I'd like that. When?",
                     "Yes, if you pick the place", "Tomorrow after work?");
@@ -225,59 +300,64 @@ namespace CannibalCafe.SpeedEating
             return (Regex.IsMatch(text, "^[aeiou]") ? "an " : "a ") + text;
         }
 
-        static string Excerpt(string text)
+        // Rotate the subject for the person receiving the opening. Four
+        // different dates should notice different things about the same card.
+        internal static string Open(DatingCharacter actor, DatingProfile partner, ConversationTopic story, int subject)
         {
-            if (text.Length <= 54) return text;
-            int length = char.IsHighSurrogate(text[52]) ? 52 : 53;
-            return text.Substring(0, length) + "…";
-        }
-
-        public static string[] Date(DatingCharacter a, DatingCharacter b)
-        {
-            string dish = Pick(new[] { "lemon tart", "raspberry pie", "sour cherry sorbet", "chocolate cake" });
-            string[] exchange = UnityEngine.Random.value < .5f ?
-                new[] { $"Hey {b.Profile.name}, want to split a {dish}?", "Only if I get the first bite",
-                    "I was hoping you'd say that", "You're on the menu next time" } :
-                new[] { "What's your idea of a good surprise?", $"Finding {dish} in my fridge",
-                    "What if I brought it over?", "Then I'd have to let you in" };
-            return exchange.Select((s, i) => Style(i % 2 == 0 ? a : b, s, i)).ToArray();
-        }
-
-        static string Style(DatingCharacter actor, string text, int turn)
-        {
-            int beat = (actor.Profile.index + actor.Profile.age + turn) % 4;
-            if (beat == 2 && !text.EndsWith("?"))
+            bool direct = Bold(actor);
+            bool polite = actor.Primary == "Overly formal";
+            string job = partner.occupation.ToLowerInvariant();
+            if (subject == 0 && story != null) return story.Question;
+            if (subject == 1 && actor.Topic != null)
             {
-                text = actor.Secondary switch
-                {
-                    "Adds side comments in parentheses" => text + " (on a good day)",
-                    "Uses understatement" => text + ", more or less",
-                    "Incorporates laughter into messages" => text + " haha",
-                    "Uses hyperbole and exaggerations" => text.Replace("always", "every single time"),
-                    "Puts ordinary words in quotation marks" => text.Replace("good", "“good”"),
-                    "Repeats words for emphasis or by accident" => text.Replace("really", "really really"),
-                    _ => text
-                };
+                string detail = actor.Topic.Detail;
+                if (polite) return $"May I tell you about {detail}?";
+                if (direct) return $"Pick a story. Yours first or the one about {detail}?";
+                return (actor.Profile.index % 2 == 0) ? $"Can I tell you about {detail}?"
+                    : $"Did you see the bit about {detail}?";
             }
-            return actor.Primary switch
+            if (subject == 2)
             {
-                "Lowercase only" => text.ToLowerInvariant(),
-                "Overuse capitalisation" when beat != 0 =>
-                    new Regex(@"\b[A-Za-z]{4,}\b").Replace(text, m => m.Value.ToUpperInvariant(), 1),
-                "No punctuation" => Regex.Replace(text, @"[.,?!;]", ""),
-                "Repeating punctuation" when beat == 1 => text.TrimEnd('?', '!') + (text.EndsWith("?") ? "??" : "!!"),
-                "Letter repetition" when beat == 0 => new Regex("(?i)[aoe]").Replace(text, m => m.Value + m.Value, 1),
-                "Overuse abreviations" when beat != 1 => Regex.Replace(text, @"\byou\b", "u", RegexOptions.IgnoreCase)
-                    .Replace("tomorrow", "tmrw").Replace("about", "abt"),
-                "Overuse emojis" when beat % 2 == 0 => text + (beat == 0 ? " 😊" : " 😉"),
-                "Phonetic spelling" => Regex.Replace(text, @"\bgoing to\b", "gonna").Replace("ing ", "in' "),
-                "Text faces instead of emojis" when beat == 1 => text + (text.EndsWith("?") ? " ;)" : " :)"),
-                "Overuse internet slang" when beat == 1 => text.Replace("Really", "For real").Replace("Mostly", "Lowkey"),
-                "Overly formal" => text.Replace("I'm", "I am").Replace("I'd", "I would").TrimEnd('.') +
-                    (text.EndsWith("?") || text.EndsWith("!") ? "" : "."),
-                "Frequent misspelling" when beat == 0 => text.Replace("the ", "teh ").Replace("your ", "yuor "),
-                _ => text
-            };
+                if (job.Contains("retired")) return "What's the first thing you quit doing when you retired?";
+                if (job.Contains("unemployed")) return "You get tomorrow to yourself. What do you do first?";
+                if (Regex.IsMatch(job, "baker|chef|butcher|bartender|waiter|cook"))
+                    return "What's the one thing you wish people would stop ordering?";
+                if (Regex.IsMatch(job, "teacher|professor|librarian"))
+                    return "What book do you wish someone had handed you at fifteen?";
+                if (Regex.IsMatch(job, "driver|cabin crew|postman|pilot"))
+                    return $"Ever fallen in love with a place on your route, {partner.name}?";
+                if (Regex.IsMatch(job, "nurse|doctor|surgeon|pharmacist|dentist"))
+                    return "I bet you get asked for free medical advice on dates. Do you?";
+                string work = WithArticle(job);
+                if (polite) return $"How did you decide to become {work}?";
+                return direct ? $"What's the weirdest perk of being {work}?"
+                    : $"Did you always want to be {work}, {partner.name}?";
+            }
+            if (partner.prompts.Contains("Two truths and a lie"))
+                return "I think I've spotted your lie. Do I get a clue first?";
+            if (partner.prompts.Contains("My love language is"))
+                return direct ? "Your love language sounds good. Can I put it to the test?"
+                    : "Who taught you to show affection like that?";
+            if (partner.prompts.Contains("I have the same energy as"))
+                return "That energy on your card. Even first thing in the morning?";
+            if (partner.prompts.Any(p => p.Contains("texting") || p.Contains("texter")))
+                return "Is your texting style the same when you have a crush?";
+            if (partner.prompts[2] == "Dinner at mine means")
+                return "If you're cooking, can I pick the music?";
+            return direct ? $"Are you as {partner.trait.ToLowerInvariant()} as your card says?"
+                : $"Did you pick “{partner.trait.ToLowerInvariant()}” or did your friends?";
         }
+
+        public static string[] Date(DatingCharacter a, DatingCharacter b, AiConversation[] memories)
+        {
+            string back = ReturnTo(a, b.Profile, memories, false, Array.Empty<AiChatMessage>());
+            string[] exchange = back != null
+                ? new[] { back, "I thought you'd forgotten", "Not a chance. Walk me out later?", "I'll wait by the door" }
+                : new[] { b.Topic.Question, b.Topic.Answer,
+                    Bold(a) ? "That story wins. Can I steal it?" : "I'd have loved to see that",
+                    Bold(a) ? "Only if you change the names" : "Next time you're coming with me" };
+            return exchange.Select((s, i) => Apply(i % 2 == 0 ? a : b, s, i, i < 2)).ToArray();
+        }
+
     }
 }

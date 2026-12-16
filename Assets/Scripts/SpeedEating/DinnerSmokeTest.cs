@@ -21,6 +21,10 @@ namespace CannibalCafe.SpeedEating
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Run()
         {
+            // Diagnostic players can run alongside each other on a developer's
+            // desktop. Keep them silent without changing any saved preferences.
+            AudioListener.volume = 0f;
+            AudioListener.pause = true;
             var lobby = FindFirstObjectByType<CafeLobby>();
             lobby.gameObject.AddComponent<DinnerSmokeTest>();
         }
@@ -30,6 +34,7 @@ namespace CannibalCafe.SpeedEating
             Application.logMessageReceived += OnLog;
             string key = DinnerNetworkProbe.Id();
             var test = key != null ? DinnerNetworkProbe.Play(transform, key) :
+                Environment.GetCommandLineArgs().Contains("-cafeDates") ? DinnerConversationProbe.Run(this) :
                 Application.platform == RuntimePlatform.Android ? MobileInput() :
                 Environment.GetCommandLineArgs().Contains("-cafeGoogleUi") ? GooglePanel() : Play();
             while (!failed && test.MoveNext()) yield return test.Current;
@@ -223,20 +228,8 @@ namespace CannibalCafe.SpeedEating
             var email = transform.Find(welcome + "EmailInput").GetComponent<TMP_InputField>();
             Require(!transform.Find(welcome + "ContinueGoogleButton").gameObject.activeSelf &&
                 transform.Find(welcome + "CreateByEmailButton").gameObject.activeInHierarchy, "fallback account buttons");
-            if (CafeMotion.Reduced)
-            {
-                yield return new WaitForSecondsRealtime(.55f);
-                Capture("still");
-            }
-            else if (canvas.Surface)
-            {
-                canvas.Illuminate(0);
-                Capture("loop-start");
-                canvas.Illuminate(3);
-                Capture("loop-peak");
-                canvas.Illuminate(12);
-                Capture("loop-end");
-            }
+            yield return new WaitForSecondsRealtime(.8f);
+            Capture("still");
             EventSystem.current.SetSelectedGameObject(email.gameObject);
             email.ActivateInputField();
             yield return new WaitForSecondsRealtime(.095f);
@@ -314,7 +307,7 @@ namespace CannibalCafe.SpeedEating
             var menu = new DiningMenu(transform, () => hosted = true, id => joined = id == "test", () => {});
             var view = canvas.CreateView();
             CafeMotion.Bind(transform);
-            menu.Show(testId);
+            menu.Show(testId, "Sylvian");
             yield return new WaitForSecondsRealtime(.55f);
             Capture("choice");
             Click("MainMenuPanel/TabChoicePanel/JoinTabButton");
@@ -344,7 +337,27 @@ namespace CannibalCafe.SpeedEating
             menu.SetBusy(false);
             Click("MainMenuPanel/TabsPanel/ProfileTabButton");
             yield return new WaitForSecondsRealtime(.4f);
+            const string personal = "MainMenuPanel/ProfileTabPanel/";
+            const string modes = "MainMenuPanel/MenuTabPanel/";
+            Require(transform.Find(personal + "DisplayName").GetComponent<TMP_Text>().text == "Sylvian", "profile name");
+            Click(personal + "NextPortrait");
+            yield return new WaitForSecondsRealtime(.42f);
+            string preference = PlayerPrefs.GetString("SpeedEating.Profile." + testId);
+            Require(preference.Contains("\"portrait\":1"), "portrait selection saved");
             Capture("settings");
+            Click(personal + "PreviousPortrait");
+            yield return new WaitForSecondsRealtime(.32f);
+            Click("MainMenuPanel/TabsPanel/MenuTabButton");
+            yield return new WaitForSecondsRealtime(.45f);
+            Require(transform.Find(modes + "SpeedEatingMenu").gameObject.activeInHierarchy, "menu selection retained");
+            var swap = transform.Find(modes + "LookingForBanner/MenuSettingsButton").GetComponent<Image>();
+            Require(swap.sprite.name == "SlicedSpriteEmptyThin" && swap.pixelsPerUnitMultiplier >= 5, "thin swap ring");
+            Click(modes + "LookingForBanner/MenuSettingsButton");
+            yield return new WaitForSecondsRealtime(.45f);
+            Require(transform.Find(modes + "SearchChoicePanel").gameObject.activeInHierarchy, "swap opens mode choice");
+            yield return Hit(Key.Escape);
+            Require(transform.Find(modes + "SpeedEatingMenu").gameObject.activeInHierarchy, "cancel swap keeps selection");
+            yield return new WaitForSecondsRealtime(.38f);
             Click("MainMenuPanel/TabsPanel/HostTabButton");
             yield return null;
             const string host = "MainMenuPanel/HostTabPanel/";
@@ -373,7 +386,7 @@ namespace CannibalCafe.SpeedEating
             {
                 table.Handle(seatHere, version, intent, value, text);
                 return true;
-            });
+            }, menu.Completed);
             table = new DinnerHost(this, null, () => now, () => {}, (seat, update) =>
             {
                 string json = JsonUtility.ToJson(update);
@@ -403,6 +416,8 @@ namespace CannibalCafe.SpeedEating
             Click(ready);
             table.Handle(other, guest.version, Intent.Ready, 1, null);
             Require(local.phase == Stage.Reservation && guest.profile != local.profile, "reservation");
+            Require(!string.IsNullOrEmpty(local.voice) && !string.IsNullOrEmpty(guest.voice) &&
+                local.voice != guest.voice && !JsonUtility.ToJson(local).Contains(guest.voice), "own role cue only");
             me = local.profile;
             yield return new WaitForSecondsRealtime(.65f);
             Capture("reservation");
@@ -422,6 +437,7 @@ namespace CannibalCafe.SpeedEating
                 for (int i = 0; i < 5; i++)
                 {
                     Require(local.phase == Stage.Reveal && guest.phase == Stage.Reveal, "reveal");
+                    Require(string.IsNullOrEmpty(local.voice) && string.IsNullOrEmpty(guest.voice), "no private cue on a date");
                     client.Tick(now);
                     yield return null;
                     now += 30000;
@@ -505,9 +521,9 @@ namespace CannibalCafe.SpeedEating
                     }
                     else
                     {
-                        for (int step = 0; step < 14; step++)
+                        for (int step = 0; step < 37; step++)
                         {
-                            now += 200;
+                            now += 400;
                             table.Tick();
                             yield return null;
                         }
@@ -565,14 +581,38 @@ namespace CannibalCafe.SpeedEating
             Require(local.phase == Stage.Victory && guest.profile == me, "victory");
             yield return new WaitForSecondsRealtime(.95f);
             Capture("victory");
+            table.Resync();
             yield return null;
             Click(game + "VictoryPanel/SkipButton");
             Require(left, "leave");
-            if (keys != null) InputSystem.RemoveDevice(keys);
             client.Reset();
-            menu.Show(testId);
+            menu.Show(testId, "Sylvian");
             Require(transform.Find(host + "DiningOptions").gameObject.activeInHierarchy, "remembered tab");
+            yield return new WaitForSecondsRealtime(.42f);
+            Click("MainMenuPanel/TabsPanel/ProfileTabButton");
+            yield return new WaitForSecondsRealtime(.6f);
+            const string stats = personal + "Dinner history/";
+            Require(transform.Find(stats + "Dinners").GetComponent<TMP_Text>().text == "1" &&
+                    transform.Find(stats + "Dates").GetComponent<TMP_Text>().text == "10" &&
+                    transform.Find(stats + "Wins").GetComponent<TMP_Text>().text == "1", "one completed dinner on resync");
+            Capture("history");
+            Click("MainMenuPanel/TabsPanel/MenuTabButton");
+            Require(transform.Find(modes + "SpeedEatingMenu").gameObject.activeInHierarchy, "menu selection survives game");
+            menu.Hide();
+            menu.Show(testId + "other", "Other");
+            yield return new WaitForSecondsRealtime(.56f);
+            Click("MainMenuPanel/TabChoicePanel/JoinTabButton");
+            Require(transform.Find(modes + "SearchChoicePanel").gameObject.activeInHierarchy, "new diner chooses a mode");
+            yield return new WaitForSecondsRealtime(.45f);
+            Click("MainMenuPanel/TabsPanel/ProfileTabButton");
+            Require(transform.Find(stats + "Dinners").GetComponent<TMP_Text>().text == "0", "separate dinner history");
+            if (keys != null) InputSystem.RemoveDevice(keys);
+            PlayerPrefs.DeleteKey("SpeedEating.Tab." + testId + "other");
             PlayerPrefs.DeleteKey("SpeedEating.Tab." + testId);
+            PlayerPrefs.DeleteKey("SpeedEating.Profile." + testId);
+            PlayerPrefs.DeleteKey("SpeedEating.Menu." + testId);
+            PlayerPrefs.Save();
+            Debug.Log("DINNER PROFILE AND MENU PASSED");
         }
     }
 }

@@ -290,9 +290,9 @@ namespace CannibalCafe.SpeedEating
             if (page != Page.Welcome || back)
                 navigation.Focus(page == Page.Create ? username : page == Page.Login ? loginPassword : email);
             CafeMotion.Turn(back ? -1 : 1);
-            CafeMotion.Rise(title.transform, .08f);
             if (page != Page.Welcome)
             {
+                CafeMotion.Rise(title.transform, .08f);
                 CafeMotion.Rise((page == Page.Login ? loginAddress : createAddress).transform, .1f, -18, 1);
                 CafeMotion.Rise((page == Page.Login ? loginPasswordHeader : usernameHeader).transform, .12f, -18, 1);
                 if (page == Page.Create) CafeMotion.Rise(passwordHeader.transform, .16f, -18, 1);
@@ -321,7 +321,7 @@ namespace CannibalCafe.SpeedEating
             forms.interactable = true;
             Message(message, true);
             CafeMotion.Sound(Cue.Pass, .65f);
-            CafeMotion.Pop(title.transform, .94f);
+            if (Current != Page.Welcome) CafeMotion.Pop(title.transform, .94f);
             Mark(email, badEmail);
             Mark(username, badName);
             Mark(Current == Page.Login ? loginPassword : createPassword, badPassword);

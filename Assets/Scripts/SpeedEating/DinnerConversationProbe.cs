@@ -1,0 +1,141 @@
+#if CANNIBALCAFE_TEST_PLAYER
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Linq;
+using UnityEngine;
+
+namespace CannibalCafe.SpeedEating
+{
+    // Only the diagnostic player can run this synthetic dialogue. Nothing here
+    // uses player text, a PlayFab account or a multiplayer room.
+    internal static class DinnerConversationProbe
+    {
+        internal static IEnumerator Run(MonoBehaviour runner)
+        {
+            yield return null;
+            UnityEngine.Random.InitState(7202026);
+            int now = 0, firstDot = -1;
+            var incoming = new List<string>();
+            var stamps = new List<int>();
+            SeatUpdate here = null;
+            var host = new DinnerHost(runner, null, () => now, () => { },
+                (seat, state) => { if (seat == 0) here = state; },
+                (seat, version, line, sent) =>
+                {
+                    if (seat == 0 && !sent) { stamps.Add(now); incoming.Add(line); }
+                }, (seat, version, typing) =>
+                {
+                    if (seat == 0 && typing && firstDot < 0) firstDot = now;
+                }) { Rehearse = true };
+            host.Start(2);
+            for (int i = 0; i < 80 && here.completed < 6; i++) yield return null;
+            void BothReady()
+            {
+                host.Handle(0, here.version, Intent.Ready, 1, null);
+                host.Handle(1, here.version, Intent.Ready, 1, null);
+            }
+            BothReady();
+            Check(here.phase == Stage.Reservation, "roles");
+            BothReady();
+            if (here.profile == host.GuestProfile)
+            {
+                now = here.deadline;
+                host.Tick();
+                now = here.deadline;
+                host.Tick();
+            }
+            Check(here.phase == Stage.Reveal && here.profile != host.GuestProfile, "find NPC");
+            now = here.deadline;
+            host.Tick();
+            int start = now;
+            IEnumerator Elapse(int ms, int until = int.MaxValue)
+            {
+                int stop = now + ms;
+                while (now < stop && incoming.Count < until)
+                {
+                    now += 100;
+                    host.Tick();
+                    yield return null;
+                }
+            }
+
+            yield return Elapse(3100);
+            Check(firstDot == -1 && incoming.Count == 0, "silent hesitation");
+            host.Pause(true);
+            now += 17000;
+            host.Tick();
+            yield return null;
+            Check(firstDot == -1 && incoming.Count == 0, "do not speak during pause");
+            host.Pause(false);
+            start += 17000;
+            yield return Elapse(12200, 1);
+            Check(incoming.Count == 1 && firstDot - start >= 3300 && stamps[0] - firstDot >= 1750, "visible typing time");
+            int version = here.version;
+            void Say(string text) => host.Handle(0, version, Intent.Message, 0, text);
+            Say("Any music?");
+            yield return Elapse(17500, 3);
+            Check(incoming.Count == 3 && stamps[2] - stamps[1] > 1100 && stamps[2] - stamps[1] <= 4200, "two distinct deliveries");
+            Say("How old are you?");
+            yield return Elapse(9300, 4);
+            Check(incoming.Count == 4, "respond to player after double");
+            Say("Any music?");
+            yield return Elapse(9200, 5);
+            Check(incoming.Count == 5, "first half of second double");
+            host.Handle(0, version, Intent.Typing, 1, null);
+            yield return Elapse(1250);
+            Say("Thanks");
+            yield return Elapse(11500);
+            Check(here.phase == Stage.Chat && incoming.Count == 6 &&
+                new[] { "anytime", "meant", "course" }.Any(word => incoming[5].ToLowerInvariant().Contains(word)),
+                "cancel second half and answer instead");
+            host.Resync();
+            Check(here.recent.Count(n => !n.sent) == 6 &&
+                  here.recent.Where(n => !n.sent).Select(n => n.text).SequenceEqual(incoming), "restore delivered lines only");
+            now = here.deadline - 700;
+            Say("Any music?");
+            yield return Elapse(1400);
+            Check(here.phase != Stage.Chat && incoming.Count == 6, "no late bubble");
+            Debug.Log($"DINNER TIMING PASSED dots={firstDot - start} first={stamps[0] - start} gap={stamps[2] - stamps[1]}");
+
+            if (!Environment.GetCommandLineArgs().Contains("-cafeRelay")) yield break;
+            var relay = UnityEngine.Object.FindFirstObjectByType<OpenRouterChat>(FindObjectsInactive.Include);
+            Check(relay != null, "configured relay");
+            var ai = new SpeedEatingAI(relay);
+            var profiles = new List<DatingProfile>();
+            yield return ai.Generate(profiles.Add);
+            foreach (var p in profiles)
+                Debug.Log($"DINNER SAMPLE card={p.index} {p.name} {ai.Voice(p.index)} | " +
+                    string.Join(" | ", p.prompts.Zip(p.answers, (q, a) => q + " " + a)));
+            var firstLines = new HashSet<string>();
+            string[] questions = { "I play the cello on Thursday nights. What do you play?",
+                "My cat is called Hazel. Do you have a pet?", "I lost a red notebook on the train. Ever lost anything?",
+                "I love old bookstores. What's your favourite book?" };
+            for (int id = 1; id <= 4; id++)
+            {
+                var history = new List<AiChatMessage>();
+                string opener = null, again = null;
+                yield return ai.Reply(id, 0, history, null, s => opener = s);
+                Check(firstLines.Add(ConversationMemory.Normal(opener)), "four different openers");
+                history.Add(Line(id, opener));
+                history.Add(Line(0, questions[id - 1]));
+                string[] answers = null;
+                yield return ai.Draft(id, 0, history, null, lines => answers = lines, 38, id % 2 == 0 ? 0 : .8);
+                history.AddRange(answers.Select(s => Line(id, s)));
+                history.Add(Line(0, "bye"));
+                var old = new AiConversation { a = 0, b = id, messages = history };
+                yield return ai.Reply(id, 0, Array.Empty<AiChatMessage>(), new[] { old }, s => again = s);
+                Check(again != opener && !again.Contains("bye"), "return to earlier detail");
+                Debug.Log($"DINNER SAMPLE date={id} {opener} | {string.Join(" / ", answers)} | return={again}");
+            }
+            Debug.Log("DINNER DIALOGUE PASSED");
+        }
+
+        static AiChatMessage Line(int sender, string text) => new() { senderIndex = sender, text = text };
+        static void Check(bool success, string label)
+        {
+            if (!success) throw new InvalidOperationException("Conversation probe failed: " + label);
+        }
+    }
+}
+#endif

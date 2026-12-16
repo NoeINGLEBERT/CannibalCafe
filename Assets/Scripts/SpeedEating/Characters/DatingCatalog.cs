@@ -26,8 +26,17 @@ namespace CannibalCafe.SpeedEating
             var subjects = new[] { Lines(passions), Lines(opinions), new[] { "" }, Lines(lookingFor) };
             var men = Lines(maleNames);
             var women = Lines(femaleNames);
-            var always = Lines(primary);
-            var sometimes = Lines(secondary);
+            var voices = Lines(primary).Distinct().ToList();
+            var accents = Lines(secondary).Distinct().ToList();
+            var interests = subjects[0].Distinct().ToList();
+            var wishes = questions[3].Distinct().ToList();
+            var preferences = subjects[3].Distinct().ToList();
+            var otherTopics = subjects[1].Distinct().ToList();
+            var personal = questions[2].Distinct().ToList();
+            int offset = Random.Range(0, 2);
+            var leads = questions[0].Where(q => q.EndsWith(" about", StringComparison.Ordinal) ||
+                q.EndsWith(" explain", StringComparison.Ordinal) || q == "I owe you the story of").Distinct().ToList();
+            var debates = questions[1].Except(leads).Distinct().ToList();
 
             for (int i = 0; i < result.Length; i++)
             {
@@ -47,18 +56,20 @@ namespace CannibalCafe.SpeedEating
                 familyNames.Remove(p.surname);
                 var job = Pick(jobs.Where(j => j.min <= p.age).ToList());
                 p.occupation = p.age > job.max ? "Retired " + job.title.ToLowerInvariant() : job.title;
-                c.Primary = Pick(always);
-                c.Secondary = Pick(sometimes);
+                c.Primary = Draw(voices);
+                c.Secondary = Draw(accents);
 
-                int first = Random.Range(0, 3);
-                int second = Random.Range(0, first == 2 ? 2 : 3);
-                int[] categories = { first, second, 3 };
-                for (int j = 0; j < 3; j++)
-                {
-                    int category = categories[j];
-                    p.prompts[j] = PickExcept(questions[category], p.prompts[0]);
-                    c.Subjects[j] = PickExcept(subjects[category], c.Subjects[0]);
-                }
+                // Everyone needs something another person can actually ask
+                // about. Rotate its position and keep the six voices distinct.
+                int story = c.StorySlot = Random.Range(0, 2);
+                string interest = c.Subjects[story] = Draw(interests);
+                c.Topic = ConversationTopic.Find(interest);
+                p.prompts[story] = Draw(leads);
+                bool wildcard = (i + offset) % 2 == 0;
+                p.prompts[1 - story] = wildcard ? Draw(personal) : Draw(debates);
+                c.Subjects[1 - story] = wildcard ? "" : Draw(otherTopics);
+                p.prompts[2] = Draw(wishes);
+                c.Subjects[2] = Draw(preferences);
             }
             return result;
         }
@@ -68,12 +79,12 @@ namespace CannibalCafe.SpeedEating
 
         internal static T Pick<T>(IReadOnlyList<T> items) => items[Random.Range(0, items.Count)];
 
-        static string PickExcept(string[] items, string previous)
+        static string Draw(List<string> items)
         {
-            int skip = Array.IndexOf(items, previous);
-            if (skip < 0 || items.Length == 1) return Pick(items);
-            int index = Random.Range(0, items.Length - 1);
-            return items[index < skip ? index : index + 1];
+            int index = Random.Range(0, items.Count);
+            string value = items[index];
+            items.RemoveAt(index);
+            return value;
         }
 
         internal static float Normal() => Mathf.Sqrt(-2f * Mathf.Log(Mathf.Max(.000001f, Random.value))) *

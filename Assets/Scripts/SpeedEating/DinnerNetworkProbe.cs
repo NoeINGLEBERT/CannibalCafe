@@ -123,16 +123,17 @@ namespace CannibalCafe.SpeedEating
                 if (!waiting && stage == Stage.Chat && (CafeNavigation.Desktop || !input.isFocused))
                 {
                     float t = Time.realtimeSinceStartup - since;
-                    if (!first && t > (guest ? 4 : 2))
+                    if (!first && t > (guest ? 16 : 14))
                     {
                         first = true;
                         input.text = dates > 5 ? "Do you remember me?" :
-                            guest ? "Hi, how was your day? 😊" : "What do you like doing after work?";
+                            guest ? "My cat is called Hazel. Do you have any pets? 😊" :
+                            "I lost a red notebook on the train. Ever lost something important?";
                         yield return new WaitForSecondsRealtime(1.35f);
                         if (!waiting && send.IsInteractable() && (CafeNavigation.Desktop || !input.isFocused))
                             send.onClick.Invoke();
                     }
-                    if (!second && t > 21)
+                    if (!second && t > 28)
                     {
                         second = true;
                         input.text = guest ? "Any music you'd recommend? 💜" : "Would you like to meet up for coffee tomorrow?";
@@ -157,6 +158,8 @@ namespace CannibalCafe.SpeedEating
                 yield return null;
             }
             PlayerPrefs.DeleteKey("SpeedEating.Tab." + id);
+            PlayerPrefs.DeleteKey("SpeedEating.Profile." + id);
+            PlayerPrefs.DeleteKey("SpeedEating.Menu." + id);
             Debug.Log("DINNER PROBE PASSED");
         }
     }

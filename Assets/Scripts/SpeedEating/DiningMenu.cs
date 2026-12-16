@@ -17,9 +17,10 @@ namespace CannibalCafe.SpeedEating
         private readonly Transform root, host, menu, grid, choice;
         private readonly GameObject template, joinOverlay;
         private readonly TMP_Text joinName, notice, empty;
-        private readonly Button confirm, logout, create;
+        private readonly Button confirm, create;
+        private readonly CafeProfile profile;
         private readonly Dictionary<string, GameObject> cards = new();
-        private string tabKey, selected;
+        private string tabKey, modeKey, selected;
         private bool busy;
         private float hideNotice;
         private int currentTab = -1;
@@ -45,7 +46,12 @@ namespace CannibalCafe.SpeedEating
             ConfigureOption("DinnerCreation/ButtonPanel/CreateThreePlayerRoomButton", null);
             ConfigureOption("DinnerCreation/ButtonPanel/CreateFourPlayerRoomButton", null);
             Bind(host, "DinnerCreation/BackButton", () => Dinner(false));
-            Bind(menu, "SearchChoicePanel/SpeedEatingChoiceButton", () => Browse(true));
+            Bind(menu, "SearchChoicePanel/SpeedEatingChoiceButton", () =>
+            {
+                PlayerPrefs.SetString(modeKey, "SpeedEating");
+                PlayerPrefs.Save();
+                Browse(true);
+            });
             Bind(menu, "LookingForBanner/MenuSettingsButton", () => Browse(false));
             menu.Find("LookingForBanner/BannerText/GameModeText").GetComponent<TMP_Text>().color = Red;
             var unavailable = menu.Find("SearchChoicePanel/MatchwaiterChoiceButton").gameObject.AddComponent<CanvasGroup>();
@@ -88,31 +94,7 @@ namespace CannibalCafe.SpeedEating
             joinName = Username(preview);
             CloseJoin();
 
-            var profile = root.Find("ProfileTabPanel");
-            logout = Instantiate(canvas.Find("SpeedEatingPanel/OrderPanel/SkipButton").GetComponent<Button>(), profile);
-            logout.name = "LogOutButton";
-            logout.GetComponentInChildren<TMP_Text>(true).text = "Log out";
-            Center((RectTransform)logout.transform, 480, 90, -260);
-            logout.onClick.AddListener(() => signOut());
-            void Preference(string name, float y, Func<string> caption, Action toggle)
-            {
-                var button = Instantiate(logout, profile);
-                button.name = name;
-                Center((RectTransform)button.transform, 480, 90, y);
-                var text = button.GetComponentInChildren<TMP_Text>(true);
-                text.text = caption();
-                button.onClick.AddListener(() =>
-                {
-                    toggle();
-                    text.text = caption();
-                });
-            }
-            Preference("AudioButton", 8, () => CafeMotion.Muted ? "Sound off" : "Sound on", CafeMotion.ToggleSound);
-            Preference("MotionButton", -116, () => CafeMotion.Reduced ? "Reduced motion" : "Full motion", CafeMotion.ToggleMotion);
-            profile.Find("Placeholder").gameObject.SetActive(false);
-            var profileLabel = profile.Find("Title").GetComponent<TMP_Text>();
-            profileLabel.text = "Preferences";
-            Center(profileLabel.rectTransform, 650, 114, 165);
+            profile = new CafeProfile(canvas, signOut);
             var label = root.Find("OrdersTabPanel/Placeholder").GetComponent<TMP_Text>();
             empty = Instantiate(label, menu.Find("SpeedEatingMenu"));
             empty.name = "EmptyList";
@@ -164,13 +146,15 @@ namespace CannibalCafe.SpeedEating
             return button != null ? button.GetComponent<Button>() : null;
         }
 
-        public void Show(string accountId)
+        public void Show(string accountId, string nickname)
         {
             SetBusy(false);
             root.gameObject.SetActive(true);
             currentTab = -1;
             CafeMotion.Turn();
             tabKey = "SpeedEating.Tab." + accountId;
+            modeKey = "SpeedEating.Menu." + accountId;
+            profile.Load(accountId, nickname);
             Select(PlayerPrefs.GetInt(tabKey, -1));
         }
 
@@ -205,7 +189,8 @@ namespace CannibalCafe.SpeedEating
                 return;
             }
             if (index == 0) Dinner(false, false);
-            if (index == 1) Browse(false, false);
+            if (index == 1 && previous != index) Browse(HasMode, false);
+            if (index == 3 && previous != index) profile.Open();
             if (index != previous)
             {
                 if (previous != -1) CafeMotion.Sound(Cue.Page, .7f);
@@ -228,6 +213,10 @@ namespace CannibalCafe.SpeedEating
             foreach (Transform item in page.Find("ButtonPanel"))
                 CafeMotion.Rise(item, delay += .055f, 0, .93f);
         }
+
+        private bool HasMode => PlayerPrefs.GetString(modeKey, "") == "SpeedEating";
+
+        internal void Completed(int dates, bool won) => profile.Completed(dates, won);
 
         private void Browse(bool browsing, bool animate = true)
         {
@@ -300,9 +289,9 @@ namespace CannibalCafe.SpeedEating
         {
             if (busy || !root.gameObject.activeInHierarchy) return;
             if (joinOverlay.activeInHierarchy) { CloseJoin(); return; }
-            if (currentTab == 1 && menu.Find("SpeedEatingMenu").gameObject.activeInHierarchy)
+            if (currentTab == 1 && HasMode && menu.Find("SearchChoicePanel").gameObject.activeInHierarchy)
             {
-                Browse(false);
+                Browse(true);
                 return;
             }
             if (currentTab != 0) return;
@@ -319,7 +308,8 @@ namespace CannibalCafe.SpeedEating
         public void SetBusy(bool waiting)
         {
             busy = waiting;
-            confirm.interactable = create.interactable = logout.interactable = !busy;
+            confirm.interactable = create.interactable = !busy;
+            profile.SetBusy(busy);
             if (!busy) CloseJoin();
         }
 

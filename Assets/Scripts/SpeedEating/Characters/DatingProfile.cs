@@ -19,6 +19,8 @@ namespace CannibalCafe.SpeedEating
         public readonly DatingProfile Profile = new();
         public readonly string[] Subjects = new string[3];
         public string Primary, Secondary;
+        public ConversationTopic Topic;
+        public int StorySlot;
 
         public object PublicInfo() => new
         {
@@ -26,9 +28,16 @@ namespace CannibalCafe.SpeedEating
             Profile.trait, Profile.occupation, Profile.prompts, Profile.answers
         };
 
-        public object Role() => new
+        public object Role(bool drafting = false)
         {
-            profile = PublicInfo(), primary = Primary, secondary = Secondary, subjects = Subjects
-        };
+            var subjects = Subjects;
+            if (Topic != null)
+            {
+                subjects = (string[])Subjects.Clone();
+                subjects[StorySlot] = drafting ? Topic.Interest + " — " + Topic.Detail
+                    : Topic.Interest + ". If asked “" + Topic.Question + "” my answer is “" + Topic.Answer + "”";
+            }
+            return new { profile = PublicInfo(), primary = Primary, secondary = Secondary, subjects };
+        }
     }
 }

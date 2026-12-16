@@ -13,6 +13,7 @@ namespace CannibalCafe.SpeedEating
     {
         readonly OpenRouterChat relay;
         readonly DatingCharacter[] cast;
+        readonly int[] openingSequence = new int[DinnerMatch.Population];
         float retryAt;
         int liveRequests;
         bool simulating;
@@ -24,6 +25,7 @@ namespace CannibalCafe.SpeedEating
             try
             {
                 cast = Resources.Load<DatingCatalog>("DatingCatalog").CreateTable();
+                for (int i = 0; i < cast.Length; i++) openingSequence[i] = UnityEngine.Random.Range(0, 4);
             }
             catch (Exception e) when (e is NullReferenceException or ArgumentException or
                                       IndexOutOfRangeException or FormatException or OverflowException)
@@ -32,15 +34,17 @@ namespace CannibalCafe.SpeedEating
             }
         }
 
+        internal string Voice(int person) => TextingVoice.Cue(cast[person]);
+
         public IEnumerator Generate(Action<DatingProfile> completed)
         {
             foreach (var character in cast)
             {
-                var payload = new { speaker = character.Role() };
+                var payload = new { speaker = character.Role(drafting: true) };
                 string[] answers = null;
                 yield return Request("speed-profile", payload, 3, 45, lines => answers = lines);
                 var profile = character.Profile;
-                profile.answers = answers ?? LocalDialogue.Answers(character);
+                profile.answers = LocalDialogue.Answers(character, answers);
                 completed(profile);
                 yield return null;
             }
@@ -49,6 +53,12 @@ namespace CannibalCafe.SpeedEating
         public IEnumerator Reply(int speaker, int partner, IReadOnlyList<AiChatMessage> history,
             IReadOnlyList<AiConversation> memories, Action<string> done, float secondsLeft = DinnerMatch.ChatSeconds)
         {
+            yield return Draft(speaker, partner, history, memories, lines => done(lines[0]), secondsLeft, 1);
+        }
+
+        internal IEnumerator Draft(int speaker, int partner, IReadOnlyList<AiChatMessage> history,
+            IReadOnlyList<AiConversation> memories, Action<string[]> done, float secondsLeft, double chance)
+        {
             var actor = cast[speaker];
             var other = cast[partner].Profile;
             var payload = new
@@ -56,18 +66,52 @@ namespace CannibalCafe.SpeedEating
                 speaker = actor.Role(),
                 partner = cast[partner].PublicInfo(),
                 history = Recent(history, 16, 280),
-                memories = Recall(memories, speaker, -1),
+                memories = Recall(memories, speaker, -1, history?.LastOrDefault()?.text),
                 secondsLeft = Mathf.Clamp(Mathf.CeilToInt(secondsLeft), 0, DinnerMatch.ChatSeconds)
             };
-            string[] reply = null;
-            liveRequests++;
-            try
+            var rows = payload.history;
+            var dates = payload.memories;
+            int turn = rows.Count(m => m.senderIndex == speaker);
+            string last = rows.LastOrDefault()?.text ?? "";
+            bool greeting = rows.Length == 0 || (turn == 0 && rows.All(m => ConversationMemory.IsHello(m.text)));
+            bool checkIn = turn == 0 && ConversationMemory.IsCheckIn(last);
+            bool recall = ConversationMemory.AsksAboutUs(last);
+            string raw = ConversationMemory.SpecificAnswer(speaker, partner, last, rows, memories);
+            if (greeting || recall || checkIn)
             {
-                int budget = Mathf.Clamp(Mathf.FloorToInt(secondsLeft - .8f), 1, 4);
-                yield return Request("speed-reply", payload, 1, budget, lines => reply = lines);
+                raw = ConversationMemory.ReturnTo(actor, other, dates, recall, rows);
+                if (raw == null && recall) raw = $"First time at my table, I think, {other.name}";
+                if (raw == null)
+                {
+                    int topic = openingSequence[partner]++ % 4;
+                    raw = LocalDialogue.Open(actor, other, cast[partner].Topic, topic);
+                }
             }
-            finally { liveRequests--; }
-            done(reply?[0] ?? LocalDialogue.Reply(actor, other, payload.history, payload.memories));
+            if (checkIn)
+            {
+                string reply = LocalDialogue.Bold(actor) ? "Better now. " :
+                    (speaker % 2 == 0 ? "A little nervous. " : "Doing well. ");
+                raw = reply + raw;
+            }
+            else if (actor.Topic != null && ConversationMemory.Normal(last) == ConversationMemory.Normal(actor.Topic.Question)
+                     && !ConversationMemory.Repeated(actor.Topic.Answer, speaker, rows, dates))
+            {
+                raw = actor.Topic.Answer;
+            }
+            if (raw == null)
+            {
+                liveRequests++;
+                try
+                {
+                    int budget = Mathf.Clamp(Mathf.FloorToInt(secondsLeft - .8f), 1, 4);
+                    yield return Request("speed-reply", payload, 1, budget, lines => raw = lines[0]);
+                }
+                finally { liveRequests--; }
+                if (LocalDialogue.MissedQuestion(last, raw) || ConversationMemory.Repeated(raw, speaker, rows, dates))
+                    raw = LocalDialogue.Reply(actor, other, rows, dates);
+            }
+            int meetings = dates.Count(m => ConversationMemory.Pair(m, speaker, partner));
+            done(ConversationRhythm.Compose(actor, raw, rows, payload.secondsLeft, chance, turn, meetings));
         }
 
         public IEnumerator Simulate(int a, int b, IReadOnlyList<AiConversation> memories, Action<AiConversation> done)
@@ -79,18 +123,22 @@ namespace CannibalCafe.SpeedEating
 
             var first = cast[a];
             var second = cast[b];
+            var dates = Recall(memories, a, b);
             string[] lines = null;
             if (!simulating && liveRequests == 0)
             {
                 simulating = true;
                 try
                 {
-                    var payload = new { speaker = first.Role(), partner = second.Role(), memories = Recall(memories, a, b) };
+                    var payload = new { speaker = first.Role(), partner = second.Role(), memories = dates };
                     yield return Request("speed-date", payload, 4, 36, result => lines = result);
                 }
                 finally { simulating = false; }
             }
-            lines ??= LocalDialogue.Date(first, second);
+            if (lines == null || ConversationMemory.Repeated(lines[0], a, Array.Empty<AiChatMessage>(), dates))
+                lines = LocalDialogue.Date(first, second, dates);
+            else for (int i = 0; i < lines.Length; i++)
+                lines[i] = TextingVoice.Apply(i % 2 == 0 ? first : second, lines[i], i, i < 2);
             var conversation = new AiConversation
             {
                 a = a, b = b, aName = first.Profile.FullName, bName = second.Profile.FullName,
@@ -139,7 +187,7 @@ namespace CannibalCafe.SpeedEating
             }
         }
 
-        AiConversation[] Recall(IReadOnlyList<AiConversation> memories, int speaker, int other)
+        AiConversation[] Recall(IReadOnlyList<AiConversation> memories, int speaker, int other, string request = null)
         {
             // Keep at least the last encounter with each date before taking older repeats.
             if (memories == null) return Array.Empty<AiConversation>();
@@ -150,6 +198,7 @@ namespace CannibalCafe.SpeedEating
             {
                 var m = memories[i];
                 if (m?.messages == null || m.messages.Count == 0 || m.a < 0 || m.b < 0 ||
+                    m.a >= cast.Length || m.b >= cast.Length || m.a == m.b ||
                     (m.a != speaker && m.b != speaker && m.a != other && m.b != other)) continue;
                 var list = seen.Add((Math.Min(m.a, m.b), Math.Max(m.a, m.b))) ? recent : older;
                 if (list.Count < 10) list.Add(m);
@@ -158,7 +207,7 @@ namespace CannibalCafe.SpeedEating
                 .Select(m => new AiConversation
                 {
                     a = m.a, b = m.b, aName = cast[m.a].Profile.FullName, bName = cast[m.b].Profile.FullName,
-                    messages = Recent(m.messages, 6, 160).ToList()
+                    messages = Recent(ConversationMemory.Excerpts(m, request).ToArray(), 6, 160).ToList()
                 }).ToArray();
         }
 

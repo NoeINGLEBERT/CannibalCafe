@@ -20,17 +20,16 @@ namespace CannibalCafe.SpeedEating
         private RectTransform activeForm;
         internal Material Surface { get; private set; }
         internal Material Thumbnail { get; private set; }
-        private Image photo;
-        private Material photoMaterial;
-        private float phase;
-        private static readonly int Lens = Shader.PropertyToID("_Lens");
-        private static readonly int LightPosition = Shader.PropertyToID("_Light");
         private Transform chat;
         private RectTransform reveal, victory, joinShade;
         private RectMask2D victoryClip;
 
         private void Awake()
         {
+#if UNITY_STANDALONE_WIN && !UNITY_EDITOR
+            if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-noaudio") >= 0)
+                AudioListener.pause = true;
+#endif
             scaler = GetComponent<CanvasScaler>();
             panels = new[]
             {
@@ -64,7 +63,7 @@ namespace CannibalCafe.SpeedEating
             banner = CafeMotion.Paper(transform, "Welcome photograph", DinnerUI.Ink);
             banner.SetAsFirstSibling();
             banner.gameObject.AddComponent<RectMask2D>();
-            photo = CafeMotion.Paper(banner, "Artwork", Color.white).GetComponent<Image>();
+            var photo = CafeMotion.Paper(banner, "Artwork", Color.white).GetComponent<Image>();
             photo.sprite = original.sprite;
             original.enabled = false;
             var shader = Resources.Load<Shader>("CafeSurface");
@@ -75,8 +74,6 @@ namespace CannibalCafe.SpeedEating
                 Surface.SetColor("_Accent", DinnerUI.Red);
                 Thumbnail = new Material(shader);
                 Thumbnail.EnableKeyword("CAFE_THUMBNAIL");
-                photoMaterial = new Material(shader);
-                photoMaterial.EnableKeyword("CAFE_PHOTO");
             }
             var ratio = photo.gameObject.AddComponent<AspectRatioFitter>();
             ratio.aspectRatio = photo.sprite.rect.width / photo.sprite.rect.height;
@@ -142,39 +139,16 @@ namespace CannibalCafe.SpeedEating
                 activeForm = page;
                 if (visible) FrameBanner(page);
             }
-            if (visible && photoMaterial)
-            {
-                if (!CafeMotion.Reduced)
-                {
-                    // Closed twelve-second path, with two slower swells. Preserve
-                    // the phase across page changes and app backgrounding.
-                    phase = Mathf.Repeat(phase + Mathf.Min(Time.unscaledDeltaTime, .06f), 12);
-                    Illuminate(phase);
-                }
-                else if (photo.material == photoMaterial) photo.material = null;
-            }
             bool cream = panels[0].gameObject.activeSelf || panels[1].gameObject.activeSelf ||
                          (chat.gameObject.activeInHierarchy && !reveal.gameObject.activeSelf) ||
                          victory.gameObject.activeInHierarchy;
             paper.color = cream ? DinnerUI.Cream : DinnerUI.Ink;
         }
 
-        internal void Illuminate(float seconds)
-        {
-            float t = Mathf.Repeat(seconds, 12) * (Mathf.PI / 6);
-            float breath = .5f - .5f * Mathf.Cos(2 * t);
-            photoMaterial.SetVector(Lens, new Vector4(.019f * Mathf.Sin(t), .021f * Mathf.Cos(t),
-                .95f - .052f * breath, breath));
-            photoMaterial.SetVector(LightPosition, new Vector4(.52f + .37f * Mathf.Cos(t),
-                .49f + .125f * Mathf.Sin(2 * t + .7f), 0, 0));
-            if (photo.material != photoMaterial) photo.material = photoMaterial;
-        }
-
         private void OnDestroy()
         {
             if (Surface) Destroy(Surface);
             if (Thumbnail) Destroy(Thumbnail);
-            if (photoMaterial) Destroy(photoMaterial);
         }
 
         private void FrameBanner(RectTransform page)

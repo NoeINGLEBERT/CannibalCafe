@@ -34,7 +34,7 @@ namespace CannibalCafe.SpeedEating
             });
         }
 
-        internal void Show(DatingProfile character)
+        internal void Show(DatingProfile character, string voice = null)
         {
             group.alpha = 1;
             if (panel.gameObject.activeSelf && current == character.index) return;
@@ -53,8 +53,11 @@ namespace CannibalCafe.SpeedEating
             Label(namePanel, "AgeText", " " + character.age);
             Label(namePanel, "PronounTest", " " + character.pronoun);
             name.textWrappingMode = TextWrappingModes.NoWrap;
-            Label(anchor, "PersonalityText", character.trait);
-            Label(anchor, "OccupationText", character.occupation);
+            bool own = !string.IsNullOrWhiteSpace(voice);
+            var trait = Label(anchor, "PersonalityText", own
+                ? $"{character.trait}  ·  {character.occupation}" : character.trait);
+            var occupation = Label(anchor, "OccupationText", own ? "Your voice   " + voice : character.occupation);
+            trait.textWrappingMode = occupation.textWrappingMode = TextWrappingModes.NoWrap;
 
             for (int i = 0; i < 3; i++)
             {
