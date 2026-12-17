@@ -42,6 +42,8 @@ Le style du personnage influence la probabilité d’un deuxième message. L’o
 
 ## Panne ou interruption
 
+Si une autre table occupe le relais, le client espace ses essais. Il peut patienter environ treize secondes au total pour le travail en arrière-plan et moins d’une seconde et demie de pauses cumulées pour une réponse en direct, sans dépasser le délai initial de la requête. Une indisponibilité durable déclenche la pause commune.
+
 L’hôte suspend l’horloge si le relais est inaccessible ou refuse durablement une génération. Les deux écrans proposent **Try again** et **Leave table**. Le premier bouton relance l’opération interrompue, y compris si c’est l’invité qui le touche. Les fiches déjà prêtes restent disponibles. La reprise du réseau et celle du modèle sont indépendantes. Le jeu attend le retour des deux avant de reprendre le chrono. Quitter ferme la participation du joueur.
 
 Le journal indique `Speed Eating paused for` suivi de l’opération et du code d’erreur. Le [service Mater-IA](../Services/mater/README.md) et le connecteur public doivent tous deux accepter la version du protocole utilisée par les clients. La table Photon s’appelle désormais `SpeedEating.v3` pour séparer les versions incompatibles.

@@ -74,7 +74,9 @@ namespace CannibalCafe.SpeedEating
             {
                 var payload = new { speaker = character.Role() };
                 var profile = character.Profile;
-                yield return Request("speed-profile", payload, 3, 45, lines => profile.answers = lines, accept: Unique);
+                yield return Request("speed-profile", payload, 3, 45, lines => profile.answers =
+                    lines.Select((s, i) => TextingVoice.Format(character.Primary, s, profile.prompts[i])).ToArray(),
+                    accept: Unique);
                 completed(profile);
                 yield return null;
             }
@@ -108,7 +110,8 @@ namespace CannibalCafe.SpeedEating
             try
             {
                 int budget = Mathf.Clamp(Mathf.FloorToInt(secondsLeft - .5f), 1, 10);
-                yield return Request("speed-reply", payload, count, budget, done, relevant);
+                yield return Request("speed-reply", payload, count, budget, lines =>
+                    done(lines.Select(s => TextingVoice.Format(actor.Primary, s)).ToArray()), relevant);
             }
             finally { liveRequests--; }
         }
@@ -139,8 +142,23 @@ namespace CannibalCafe.SpeedEating
                 messages = new List<AiChatMessage>()
             };
             for (int i = 0; i < lines.Length; i++)
-                conversation.messages.Add(new AiChatMessage { senderIndex = i % 2 == 0 ? a : b, text = lines[i] });
+            {
+                int sender = i % 2 == 0 ? a : b;
+                conversation.messages.Add(new AiChatMessage
+                {
+                    senderIndex = sender, text = TextingVoice.Format(cast[sender].Primary, lines[i])
+                });
+            }
             done(conversation);
+        }
+
+        // The relay serializes the non-interactive work. A different table may
+        // occupy its slot for the full duration of a six-card deal. Give way
+        // between attempts, within the original request's deadline.
+        internal static float BusyDelay(bool live, int retries)
+        {
+            if (live) return retries < 3 ? .28f + .2f * retries : 0;
+            return retries < 7 ? .7f + .4f * retries : 0;
         }
 
         // Failed jobs stay at their exact call site until either player retries.
@@ -162,7 +180,9 @@ namespace CannibalCafe.SpeedEating
                 bool live = operation == "speed-reply";
                 float deadline = Time.realtimeSinceStartup + timeout;
                 string problem = null;
-                for (int i = 0; i < 3; i++)
+                int busy = 0, duplicates = 0;
+                bool rejected = false;
+                while (true)
                 {
                     if (State == ModelState.Unavailable || attempt != retry) break;
                     int remaining = Mathf.CeilToInt(deadline - Time.realtimeSinceStartup);
@@ -186,6 +206,7 @@ namespace CannibalCafe.SpeedEating
                         if (accept != null && !accept(response.Value))
                         {
                             problem = "duplicate profile answer";
+                            if (++duplicates == 3) break;
                             continue;
                         }
                         if (State == ModelState.Retrying && attempt == retry) Change(ModelState.Ready);
@@ -193,9 +214,16 @@ namespace CannibalCafe.SpeedEating
                         yield break;
                     }
                     problem = response?.ErrorCode;
-                    bool rejected = problem == "invalid_model_response";
-                    if (i == 2 || !(response?.ErrorCode == "busy" || rejected && i == 0)) break;
-                    yield return new WaitForSecondsRealtime(live ? .28f : .85f);
+                    float delay;
+                    if (problem == "busy") delay = BusyDelay(live, busy++);
+                    else if (problem == "invalid_model_response" && !rejected)
+                    {
+                        rejected = true;
+                        delay = live ? .28f : .85f;
+                    }
+                    else break;
+                    if (delay <= 0 || Time.realtimeSinceStartup + delay >= deadline) break;
+                    yield return new WaitForSecondsRealtime(delay);
                     if (relevant?.Invoke() == false) yield break;
                 }
                 if (attempt != retry || State == ModelState.Unavailable) continue;

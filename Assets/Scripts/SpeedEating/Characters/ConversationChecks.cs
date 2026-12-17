@@ -12,6 +12,14 @@ namespace CannibalCafe.SpeedEating
     {
         public static void Run(DatingCatalog catalog)
         {
+            const string plain = "No punctuation";
+            Require(TextingVoice.Format(plain, "1.5! 2.5? 3.") == "1.5 2.5 3" &&
+                TextingVoice.Format(plain, "A; B; C.", "Two truths and a lie") == "A; B; C" &&
+                TextingVoice.Format(plain, "don't, stop!!") == "don't stop" &&
+                TextingVoice.Format("Repeating punctuation", "a!!") == "a!!", "consistent punctuation");
+            Require(Enumerable.Range(0, 7).Sum(i => SpeedEatingAI.BusyDelay(false, i)) >= 12f &&
+                SpeedEatingAI.BusyDelay(false, 7) == 0 && SpeedEatingAI.BusyDelay(true, 3) == 0,
+                "bounded wait while another table is dealing");
             var cast = catalog.CreateTable();
             HashSet<string> Pool(UnityEngine.TextAsset asset) => new(asset.text.Split('\n').Select(s => s.Trim()).Where(s => s != ""));
             var passions = Pool(catalog.passionPrompts);
