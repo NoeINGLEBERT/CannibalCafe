@@ -4,7 +4,7 @@
 
 Ouvre `Assets/Scenes/MainLobby.unity` avec Unity `6000.0.60f1`. Le prototype réunit deux joueurs PlayFab dans un salon Photon avec quatre personnages simulés. L’interface de jeu est en anglais.
 
-- [Retours Android et Windows pour Noestein](docs/rapport-noestein.md) · [PDF illustré](output/pdf/cannibal-cafe-rapport-noestein.pdf)
+- [Retours Android et Windows pour Noestein](docs/rapport-noestein.md) · [Archive illustrée du 16 décembre](output/pdf/cannibal-cafe-rapport-noestein.pdf)
 - [Lancer une partie, compiler et vérifier le parcours](docs/speed-eating.md)
 - [Configurer les comptes et Google sur mobile](docs/comptes.md)
 - [Activer le modèle de dialogue et les profils générés](docs/speed-eating-ia.md)
