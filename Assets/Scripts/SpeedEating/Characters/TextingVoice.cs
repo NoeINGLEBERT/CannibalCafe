@@ -4,7 +4,14 @@ namespace CannibalCafe.SpeedEating
     // seats only see the public answers and actual messages.
     internal static class TextingVoice
     {
-        internal static string Cue(DatingCharacter actor) => actor.Primary switch
+        internal static string Cue(DatingCharacter actor)
+        {
+            string cue = WritingHint(actor.Primary);
+            int joker = System.Array.IndexOf(actor.Profile.prompts, "Two truths and a lie");
+            return joker < 0 ? cue : $"{cue}  ·  Lie #{actor.Subjects[joker]}";
+        }
+
+        static string WritingHint(string primary) => primary switch
         {
             "Lowercase only" => "write in lowercase. even names.",
             "Overuse capitalisation" => "Pick ONE word to emphasise.",

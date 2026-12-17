@@ -34,8 +34,7 @@ namespace CannibalCafe.SpeedEating
             var otherTopics = subjects[1].Distinct().ToList();
             var personal = questions[2].Distinct().ToList();
             int offset = Random.Range(0, 2);
-            var leads = questions[0].Where(q => q.EndsWith(" about", StringComparison.Ordinal) ||
-                q.EndsWith(" explain", StringComparison.Ordinal) || q == "I owe you the story of").Distinct().ToList();
+            var leads = questions[0].Distinct().ToList();
             var debates = questions[1].Except(leads).Distinct().ToList();
 
             for (int i = 0; i < result.Length; i++)
@@ -43,6 +42,7 @@ namespace CannibalCafe.SpeedEating
                 var c = result[i] = new DatingCharacter();
                 var p = c.Profile;
                 p.index = i;
+                p.meatKg = Random.Range(DatingProfile.MinKg, DatingProfile.MaxKg + 1);
                 int roll = Random.Range(0, 100);
                 p.pronoun = roll < 49 ? "He" : roll < 98 ? "She" : "They";
                 // Rejection sampling avoids a spike at the minimum age.
@@ -63,10 +63,17 @@ namespace CannibalCafe.SpeedEating
                 // about. Rotate its position and keep the six voices distinct.
                 int story = Random.Range(0, 2);
                 c.Subjects[story] = Draw(interests);
-                p.prompts[story] = Draw(leads);
+                string topic = c.Subjects[story];
+                bool music = topic.EndsWith(" Music", StringComparison.Ordinal) ||
+                    topic.StartsWith("Playing ", StringComparison.Ordinal) || topic == "Singing";
+                string prompt = Pick(leads.Where(q => music || q != "My favorite playlist is called").ToList());
+                leads.Remove(prompt);
+                p.prompts[story] = prompt;
                 bool wildcard = (i + offset) % 2 == 0;
                 p.prompts[1 - story] = wildcard ? Draw(personal) : Draw(debates);
-                c.Subjects[1 - story] = wildcard ? "" : Draw(otherTopics);
+                // The lie's position stays private, like the player's voice cue.
+                c.Subjects[1 - story] = !wildcard ? Draw(otherTopics) :
+                    p.prompts[1 - story] == "Two truths and a lie" ? Random.Range(1, 4).ToString() : "";
                 p.prompts[2] = Draw(wishes);
                 c.Subjects[2] = Draw(preferences);
             }

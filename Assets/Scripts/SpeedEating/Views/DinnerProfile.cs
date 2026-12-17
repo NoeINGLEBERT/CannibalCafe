@@ -1,5 +1,6 @@
 using TMPro;
 using UnityEngine;
+using UnityEngine.UI;
 using static CannibalCafe.SpeedEating.DinnerUI;
 
 namespace CannibalCafe.SpeedEating
@@ -10,6 +11,8 @@ namespace CannibalCafe.SpeedEating
         readonly CanvasGroup group;
         readonly BioPanel bio;
         readonly DinnerEmoji emoji;
+        readonly RectTransform tag;
+        readonly TMP_Text weight;
         int current = -1;
 
         internal DinnerProfile(Transform panel, DinnerEmoji emoji)
@@ -19,6 +22,30 @@ namespace CannibalCafe.SpeedEating
             anchor = panel.Find("Anchor");
             group = Group(panel);
             bio = panel.GetComponent<BioPanel>();
+            var trait = At<TMP_Text>(anchor, "PersonalityText");
+            tag = CafeMotion.Paper(anchor, "Weight", Cream);
+            tag.anchorMin = tag.anchorMax = new Vector2(1, .5f);
+            tag.pivot = new Vector2(1, .5f);
+            tag.anchoredPosition = new Vector2(-25, trait.rectTransform.anchoredPosition.y);
+            tag.sizeDelta = new Vector2(106, 40);
+            var badge = tag.GetComponent<Image>();
+            badge.sprite = At<Image>(panel.GetComponentInParent<CafeLobby>(true).transform, "MainMenuPanel/TabsPanel").sprite;
+            badge.type = Image.Type.Sliced;
+            badge.pixelsPerUnitMultiplier = 14;
+            weight = Object.Instantiate(trait, tag);
+            weight.name = "WeightText";
+            weight.rectTransform.anchorMin = Vector2.zero;
+            weight.rectTransform.anchorMax = Vector2.one;
+            weight.rectTransform.sizeDelta = new Vector2(-18, 0);
+            weight.rectTransform.anchoredPosition = Vector2.zero;
+            weight.margin = Vector4.zero;
+            weight.color = Ink;
+            weight.alignment = TextAlignmentOptions.Center;
+            weight.enableAutoSizing = true;
+            weight.fontSizeMin = 22;
+            weight.fontSizeMax = 36;
+            weight.textWrappingMode = TextWrappingModes.NoWrap;
+            weight.raycastTarget = false;
             At<UnityEngine.UI.Button>(anchor, "ReadMoreButton").onClick.AddListener(() =>
             {
                 CafeMotion.Sound(Cue.Paper);
@@ -56,6 +83,11 @@ namespace CannibalCafe.SpeedEating
             bool own = !string.IsNullOrWhiteSpace(voice);
             var trait = Label(anchor, "PersonalityText", own
                 ? $"{character.trait}  ·  {character.occupation}" : character.trait);
+            // A table hosted by an older client has no weight information.
+            tag.gameObject.SetActive(character.meatKg > 0);
+            trait.rectTransform.offsetMax = new Vector2(character.meatKg > 0 ? -147 : -25, trait.rectTransform.offsetMax.y);
+            weight.text = $"{character.meatKg} kg";
+            if (tag.gameObject.activeSelf) CafeMotion.Rise(tag, .18f, -8, .91f);
             var occupation = Label(anchor, "OccupationText", own ? "Your voice   " + voice : character.occupation);
             trait.textWrappingMode = occupation.textWrappingMode = TextWrappingModes.NoWrap;
 

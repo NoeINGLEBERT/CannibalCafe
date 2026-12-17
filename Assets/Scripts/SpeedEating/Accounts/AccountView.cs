@@ -235,7 +235,7 @@ namespace CannibalCafe.SpeedEating
         public void Loading(bool restoring)
         {
             forms.gameObject.SetActive(false);
-            loading.color = restoring ? Ink : new Color32(16, 0, 18, 255);
+            loading.color = Color.black;
             loading.gameObject.SetActive(true);
         }
 

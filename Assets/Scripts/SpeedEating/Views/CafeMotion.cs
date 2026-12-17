@@ -34,22 +34,29 @@ namespace CannibalCafe.SpeedEating
         }
 
         const string Quiet = "Cafe.SoundOff", Still = "Cafe.ReducedMotion";
+        const string MusicKey = "Cafe.MusicVolume", EffectsKey = "Cafe.EffectsVolume";
         static CafeMotion instance;
         readonly List<Move> moves = new();
         readonly Dictionary<Cue, AudioClip> clips = new();
         readonly Dictionary<Cue, float> played = new();
-        AudioSource source;
+        AudioSource source, score;
+        float saveAt;
+        bool paused;
         RectTransform curtain;
         float curtainAt;
         int direction;
 
         internal static bool Muted { get; private set; }
+        internal static int Music { get; private set; }
+        internal static int Effects { get; private set; }
         internal static bool Reduced { get; private set; }
 
         internal void Initialize(AudioClip clink)
         {
             instance = this;
             Muted = PlayerPrefs.GetInt(Quiet) == 1;
+            Music = Mathf.Clamp(PlayerPrefs.GetInt(MusicKey, 40), 0, 100);
+            Effects = Mathf.Clamp(PlayerPrefs.GetInt(EffectsKey, 90), 0, 100);
             Reduced = PlayerPrefs.GetInt(Still) == 1;
 #if CANNIBALCAFE_TEST_PLAYER && UNITY_STANDALONE_WIN
             // Exercise the alternate setting without changing the user's preferences.
@@ -58,10 +65,21 @@ namespace CannibalCafe.SpeedEating
             source = gameObject.AddComponent<AudioSource>();
             source.playOnAwake = false;
             source.spatialBlend = 0;
+            source.volume = Gain(Effects);
             if (!FindFirstObjectByType<AudioListener>()) gameObject.AddComponent<AudioListener>();
             foreach (var clip in Resources.LoadAll<AudioClip>("Cafe"))
                 if (Enum.TryParse(clip.name, out Cue cue)) clips[cue] = clip;
             clips[Cue.Clink] = clink;
+
+            // A single stereo loop spans the splash, menus and every round. Let the
+            // audio engine loop by sample, independently of rendering and network time.
+            score = gameObject.AddComponent<AudioSource>();
+            score.playOnAwake = false;
+            score.spatialBlend = 0;
+            score.loop = true;
+            score.volume = 0;
+            score.clip = Resources.Load<AudioClip>("CafeScore");
+            if (score.clip && !AudioListener.pause) score.Play();
 
             curtain = Paper(transform, "Page turn", DinnerUI.Ink);
             var edge = Paper(curtain, "Binding", DinnerUI.Red);
@@ -90,7 +108,8 @@ namespace CannibalCafe.SpeedEating
         internal static void Sound(Cue cue, float gain = 1)
         {
             var player = instance;
-            if (!player || Muted || !player.clips.TryGetValue(cue, out var clip) || !clip) return;
+            if (!player || Muted || Effects == 0 || player.paused || AudioListener.pause ||
+                !player.clips.TryGetValue(cue, out var clip) || !clip) return;
             float now = Time.unscaledTime;
             if (player.played.TryGetValue(cue, out float last) &&
                 now - last < (cue == Cue.Key ? .16f : cue == Cue.Tap ? .06f : .095f)) return;
@@ -101,10 +120,52 @@ namespace CannibalCafe.SpeedEating
         internal static void ToggleSound()
         {
             Muted = !Muted;
+#if !CANNIBALCAFE_TEST_PLAYER
             PlayerPrefs.SetInt(Quiet, Muted ? 1 : 0);
             PlayerPrefs.Save();
+#endif
             if (Muted) instance.source.Stop();
             else Sound(Cue.Confirm);
+        }
+
+        static float Gain(int percent) => percent * percent * .0001f;
+
+        internal static void SetVolume(bool music, int percent)
+        {
+            percent = Mathf.Clamp(percent, 0, 100);
+            if (music) Music = percent;
+            else
+            {
+                Effects = percent;
+                instance.source.volume = Gain(Effects);
+                if (Effects == 0) instance.source.Stop();
+            }
+#if !CANNIBALCAFE_TEST_PLAYER
+            PlayerPrefs.SetInt(music ? MusicKey : EffectsKey, percent);
+            // Avoid a synchronous disk write on every single drag event.
+            instance.saveAt = Time.unscaledTime + .45f;
+#endif
+        }
+
+        void SaveVolume()
+        {
+            if (saveAt <= 0) return;
+            PlayerPrefs.Save();
+            saveAt = 0;
+        }
+
+        void OnApplicationPause(bool background)
+        {
+            if (background) SaveVolume();
+            if (!score || paused == background) return;
+            paused = background;
+            if (background)
+            {
+                source.Stop();
+                score.Pause();
+                score.volume = 0;
+            }
+            else if (!AudioListener.pause) score.UnPause();
         }
 
         internal static void ToggleMotion()
@@ -168,6 +229,11 @@ namespace CannibalCafe.SpeedEating
         void Update()
         {
             float now = Time.unscaledTime;
+            if (saveAt > 0 && now >= saveAt) SaveVolume();
+            float target = Muted || paused ? 0 : Gain(Music);
+            if (score.volume != target)
+                score.volume = Mathf.MoveTowards(score.volume, target,
+                    Time.unscaledDeltaTime * (now < 1 ? .35f : 5f));
             if (curtain.gameObject.activeSelf)
             {
                 float t = Mathf.Clamp01((now - curtainAt) / .32f);
@@ -186,6 +252,7 @@ namespace CannibalCafe.SpeedEating
 
         void OnDestroy()
         {
+            SaveVolume();
             if (instance == this) instance = null;
         }
     }

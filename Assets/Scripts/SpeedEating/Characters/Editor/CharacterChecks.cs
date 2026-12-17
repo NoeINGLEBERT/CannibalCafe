@@ -18,6 +18,7 @@ namespace CannibalCafe.SpeedEating
                 Random.InitState(314159);
                 var catalog = Resources.Load<DatingCatalog>("DatingCatalog");
                 ConversationChecks.Run(catalog);
+                CheckProfileResampling();
                 var jokers = Lines(catalog.jokerPrompts);
                 var wishes = Lines(catalog.lookingForPrompts);
                 var jobs = Lines(catalog.occupations).Skip(1).Select(line => line.Split(','))
@@ -38,9 +39,11 @@ namespace CannibalCafe.SpeedEating
                     Drain(table.Generate(cast.Add));
                     Check(cast.Select(p => p.index).SequenceEqual(Enumerable.Range(0, 6)), "cast");
                     Check(cast.Select(p => p.surname).Distinct().Count() == 6, "duplicate surname");
+                    Check(cast.SelectMany(p => p.prompts).Distinct().Count() == 18, "duplicate prompt");
                     foreach (var p in cast)
                     {
                         Check(p.age >= 18 && p.age <= 81, "age");
+                        Check(p.meatKg >= DatingProfile.MinKg && p.meatKg <= DatingProfile.MaxKg, "weight");
                         Check(p.pronoun == "They" || p.pronoun == (p.portrait.isMale ? "He" : "She"), "portrait");
                         var job = jobs[p.occupation.Replace("Retired ", "")];
                         Check(p.age >= job.min && (p.age > job.max) == p.occupation.StartsWith("Retired "), "job");
@@ -73,6 +76,26 @@ namespace CannibalCafe.SpeedEating
                 }
             }
             finally { Random.state = state; }
+        }
+
+        static void CheckProfileResampling()
+        {
+            int calls = 0;
+            var generator = new SpeedEatingAI(null)
+            {
+                TestTransport = (_, count) =>
+                {
+                    ++calls;
+                    var lines = Enumerable.Range(0, count).Select(i => $"card-{calls}-{i}").ToArray();
+                    if (calls == 2) lines[2] = "CARD 1.1!";
+                    if (calls == 3) lines[1] = lines[0];
+                    return lines;
+                }
+            };
+            var cards = new List<DatingProfile>();
+            Drain(generator.Generate(cards.Add));
+            Check(calls == 8 && cards.Count == 6 && cards[0].answers[0] == "card-1-0" &&
+                cards[1].answers[0] == "card-4-0", "resample only the repeated card");
         }
 
         static string[] Lines(TextAsset asset) => asset.text.Split('\n').Select(s => s.Trim()).Where(s => s != "").ToArray();

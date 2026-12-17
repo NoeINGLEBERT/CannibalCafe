@@ -101,7 +101,7 @@ namespace CannibalCafe.SpeedEating
             int deadline = here.deadline;
             int frozen = here.remaining;
             Say("Something for a rainy afternoon");
-            now += 69000;
+            now += 99000;
             host.Tick();
             host.Resync();
             Check(here.phase == Stage.Chat && here.remaining == frozen && frozen > 0 &&
@@ -110,7 +110,7 @@ namespace CannibalCafe.SpeedEating
             chats = true;
             host.Handle(0, version, Intent.RetryModel, 0, null);
             yield return Elapse(17500, 3);
-            Check(here.model == ModelState.Ready && here.deadline >= deadline + 69000, "retry restores clock");
+            Check(here.model == ModelState.Ready && here.deadline >= deadline + 99000, "retry restores clock");
             host.Resync();
             Check(here.recent.Count(n => n.sent && n.text == "Something for a rainy afternoon") == 1,
                 "message in flight delivered once");
@@ -146,6 +146,27 @@ namespace CannibalCafe.SpeedEating
             var ai = new SpeedEatingAI(relay);
             var profiles = new List<DatingProfile>();
             yield return ai.Generate(profiles.Add);
+            Check(profiles.SelectMany(p => p.answers).Select(ConversationMemory.Normal).Distinct().Count() == 18,
+                "18 distinct profile answers");
+            if (Environment.GetCommandLineArgs().Contains("-cafeCards"))
+            {
+                var canvas = runner.transform;
+                var view = runner.GetComponent<CafeLobby>().CreateView();
+                foreach (string screen in new[] { "LoadingPanel", "AccountPanel", "MainMenuPanel" })
+                    canvas.Find(screen).gameObject.SetActive(false);
+                CafeMotion.Bind(canvas);
+                var card = canvas.Find("SpeedEatingPanel/SpeedEatingVillagerPanel");
+                foreach (var p in profiles)
+                {
+                    view.Lobby(6, new bool[2], 0, p, ai.Voice(p.index));
+                    yield return new WaitForSecondsRealtime(.65f);
+                    card.GetComponent<BioPanel>().SetStateInstant(true);
+                    yield return null;
+                    DinnerSmokeTest.Capture("card-" + p.index);
+                    foreach (var label in card.Find("Anchor/BioPanel/Prompts").GetComponentsInChildren<TMPro.TMP_Text>())
+                        Check(!label.isTextOverflowing, "card overflow " + p.index + " " + label.name);
+                }
+            }
             foreach (var p in profiles)
                 Debug.Log($"DINNER SAMPLE card={p.index} {p.name} {ai.Voice(p.index)} | " +
                     string.Join(" | ", p.prompts.Zip(p.answers, (q, a) => q + " " + a)));

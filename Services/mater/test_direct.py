@@ -39,10 +39,14 @@ class LocalModel:
     async def json(self):
         data = json.loads(self.payload["messages"][1]["content"])
         generated = "Un café de test."
-        if "speaker" in data:
+        if "preference" in data:
+            generated = json.dumps({self.payload["format"]["required"][0]: "a long picnic"})
+        elif "answer_order" in data:
+            generated = json.dumps(dict(zip(self.payload["format"]["required"],
+                                             ["my sourdough baking disaster", "midnight jazz"])))
+        elif "speaker" in data:
             count = self.payload["format"]["properties"]["lines"]["minItems"]
-            answers = ["my runaway sourdough starter", "midnight jazz", "a long picnic"] if count == 3 else [
-                "how about coffee?", "sure", "black?", "yes please"]
+            answers = ["how about coffee?", "sure", "black?", "yes please"]
             generated = json.dumps({"lines": answers[:count]})
         if "pairs" in data:
             conversations = []
@@ -153,7 +157,28 @@ class DirectTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(len(body["lines"]), count)
         await self.assert_error(self.request("/v1/speed-reply", token=token, json={**reply, "partner": partner}),
                                 400, "invalid_payload")
-        self.assertEqual(self.model.calls, 4)
+        self.assertEqual(self.model.calls, 5)
+
+    async def test_every_answer_is_unique_even_with_different_case_or_punctuation(self):
+        token = await self.session()
+        speaker = participant(2)
+        speaker["profile"]["answers"] = [None] * 3
+        data = {"speaker": speaker}
+
+        def card(*lines):
+            headings = speaker["profile"]["prompts"]
+            answers = dict(zip(headings[2:] if len(lines) == 1 else headings[:2], lines))
+            return {"done": True, "message": {"content": json.dumps(answers)}}
+
+        samples = [card("my baking competition", "a jazz concert"), card("a spring picnic"),
+                   card("baking with my brother", "A jazz concert!"), card("baking cherry pies", "free concerts"),
+                   card("A SPRING PICNIC."), card("an evening in a tent")]
+        with patch.object(self.model, "json", AsyncMock(side_effect=samples)):
+            a, b = [await self.request("/v1/speed-profile", token=token, json=data) for _ in range(2)]
+        self.assertEqual((a[0], b[0]), (200, 200))
+        self.assertEqual(len(set(a[1]["lines"] + b[1]["lines"])), 6)
+        self.assertEqual(b[1]["lines"][0], "baking cherry pies")
+        self.assertEqual(self.model.calls, 6)
 
     async def test_opening_repetition_resamples_even_with_new_punctuation(self):
         token = await self.session()

@@ -49,7 +49,8 @@ namespace CannibalCafe.SpeedEating
 
         private static void Play(int seed, bool draw)
         {
-            var match = new DinnerMatch(new Random(seed));
+            int Kg(int id) => 50 + 10 * id;
+            var match = new DinnerMatch(new Random(seed), Kg);
             int now = int.MaxValue - 20000; // exercise rollover of the Photon clock
             void Confirm()
             {
@@ -66,8 +67,8 @@ namespace CannibalCafe.SpeedEating
                     Require(match.Tick(now) && match.Phase == Stage.Chat);
                     match.Vote(0, 1);
                     match.Vote(1, -1);
-                    Require(!match.Tick(unchecked(now + 59999)));
-                    now = unchecked(now + 60000);
+                    Require(!match.Tick(unchecked(now + 89999)));
+                    now = unchecked(now + 90000);
                     Require(match.Tick(now));
                 }
                 Require(match.Phase == Stage.Order);
@@ -90,11 +91,13 @@ namespace CannibalCafe.SpeedEating
             Require(!match.Order(0, match.Humans[1]));
             SkipBoth();
             Require(match.Receipts.Count == 0 && match.Round == 2);
+            Require(match.MeatDelta(0) == 0 && match.MeatDelta(1) == 0);
             Date(5);
             int npc = match.Choices(0).First(n => n != match.Humans[1]);
             Require(!match.Order(0, match.Humans[0]) && !match.Order(1, 17));
             Require(match.Order(0, npc) && !match.Order(0, -1) && match.Order(1, npc));
             Require(match.Receipts.Single().victims.Single() == npc);
+            Require(match.MeatDelta(0) == Kg(npc) && match.MeatDelta(1) == Kg(npc));
             Require(match.Receipts.Single().round == 2 && !match.Choices(1).Contains(npc));
             Confirm();
             Date(4);
@@ -103,10 +106,14 @@ namespace CannibalCafe.SpeedEating
             Date(4);
             Require(!match.Order(0, npc));
             Require(match.Order(1, draw ? match.Humans[0] : -1));
+            Require(match.MeatDelta(0) == Kg(npc) && match.MeatDelta(1) == Kg(npc));
             Require(match.Order(0, match.Humans[1]));
             Require(match.Receipts.Count == 2 && match.Cooldown[1] == draw);
             Confirm();
             Require(match.Phase == Stage.Victory && match.Winner == (draw ? -1 : match.Humans[0]));
+            int first = Kg(match.Humans[0]), second = Kg(match.Humans[1]);
+            Require(match.MeatDelta(0) == Kg(npc) + second - (draw ? first : 0));
+            Require(match.MeatDelta(1) == Kg(npc) - second + (draw ? first : 0));
         }
 
         private static void Require(bool ok)

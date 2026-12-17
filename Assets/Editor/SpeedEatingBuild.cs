@@ -20,16 +20,21 @@ namespace CannibalCafe.SpeedEating
         sealed class MainLobbySettings : IDisposable
         {
             readonly bool splash = PlayerSettings.SplashScreen.show;
+            readonly Color splashColor = PlayerSettings.SplashScreen.backgroundColor;
+            readonly string version = PlayerSettings.bundleVersion;
             readonly FullScreenMode mode = PlayerSettings.fullScreenMode;
             readonly int width = PlayerSettings.defaultScreenWidth, height = PlayerSettings.defaultScreenHeight;
             readonly bool resizable = PlayerSettings.resizableWindow;
             readonly Texture2D[] icons = PlayerSettings.GetIcons(NamedBuildTarget.Unknown, IconKind.Any);
 #if UNITY_ANDROID
+            readonly int versionCode = PlayerSettings.Android.bundleVersionCode;
             readonly PlatformIcon[] adaptive = PlayerSettings.GetPlatformIcons(NamedBuildTarget.Android, AndroidPlatformIconKind.Adaptive);
 #endif
             public void Apply(bool mobile)
             {
                 PlayerSettings.SplashScreen.show = false;
+                PlayerSettings.SplashScreen.backgroundColor = Color.black;
+                if (version == "0.1") PlayerSettings.bundleVersion = "0.1.1";
                 var art = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Sprites/CannibalCafeIcon.png");
                 PlayerSettings.SetIcons(NamedBuildTarget.Unknown, new[] { art }, IconKind.Any);
                 if (!mobile)
@@ -42,6 +47,7 @@ namespace CannibalCafe.SpeedEating
 #if UNITY_ANDROID
                 if (mobile)
                 {
+                    if (versionCode == 1) PlayerSettings.Android.bundleVersionCode = 2;
                     const string root = "Assets/Sprites/App Icon/CannibalCafeIcon";
                     var front = AssetDatabase.LoadAssetAtPath<Texture2D>(root + "Foreground.png");
                     var back = AssetDatabase.LoadAssetAtPath<Texture2D>(root + "Background.png");
@@ -55,12 +61,15 @@ namespace CannibalCafe.SpeedEating
             public void Dispose()
             {
                 PlayerSettings.SplashScreen.show = splash;
+                PlayerSettings.SplashScreen.backgroundColor = splashColor;
+                PlayerSettings.bundleVersion = version;
                 PlayerSettings.fullScreenMode = mode;
                 PlayerSettings.defaultScreenWidth = width;
                 PlayerSettings.defaultScreenHeight = height;
                 PlayerSettings.resizableWindow = resizable;
                 PlayerSettings.SetIcons(NamedBuildTarget.Unknown, icons, IconKind.Any);
 #if UNITY_ANDROID
+                PlayerSettings.Android.bundleVersionCode = versionCode;
                 PlayerSettings.SetPlatformIcons(NamedBuildTarget.Android, AndroidPlatformIconKind.Adaptive, adaptive);
 #endif
             }
@@ -72,6 +81,10 @@ namespace CannibalCafe.SpeedEating
             AccountFlowChecks.Run();
             CharacterChecks.Run();
             DinnerRulesChecks.Run();
+            var music = Resources.Load<AudioClip>("CafeScore");
+            if (!music || music.channels != 2 || music.frequency != 48000 || Mathf.Abs(music.length - 136.17023f) > .005f)
+                throw new BuildFailedException("Expected the complete stereo master for the café loop.");
+            Debug.Log($"Café music: {music.samples} stereo frames at {music.frequency} Hz, {music.loadType}.");
             Debug.Log("Speed Eating checks passed.");
         }
 

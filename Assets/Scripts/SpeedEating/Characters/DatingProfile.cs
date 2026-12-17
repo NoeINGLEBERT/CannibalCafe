@@ -6,7 +6,8 @@ namespace CannibalCafe.SpeedEating
     [Serializable]
     public sealed class DatingProfile
     {
-        public int index, age;
+        public const int MinKg = 50, MaxKg = 100;
+        public int index, age, meatKg;
         public string name, surname, pronoun, trait, occupation;
         public PortraitData portrait;
         public string[] prompts = new string[3];

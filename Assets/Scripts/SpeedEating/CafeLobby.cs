@@ -15,7 +15,7 @@ namespace CannibalCafe.SpeedEating
         private Rect safe;
         private Vector2Int screen;
         private CanvasScaler scaler;
-        private Image paper;
+        private Image paper, loading;
         private RectTransform welcome, login, create, banner;
         private RectTransform activeForm;
         internal Material Surface { get; private set; }
@@ -26,7 +26,10 @@ namespace CannibalCafe.SpeedEating
 
         private void Awake()
         {
-#if UNITY_STANDALONE_WIN && !UNITY_EDITOR
+#if CANNIBALCAFE_TEST_PLAYER
+            AudioListener.pause = true;
+            AudioListener.volume = 0;
+#elif UNITY_STANDALONE_WIN && !UNITY_EDITOR
             if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-noaudio") >= 0)
                 AudioListener.pause = true;
 #endif
@@ -41,7 +44,8 @@ namespace CannibalCafe.SpeedEating
             if (Application.isMobilePlatform) Application.targetFrameRate = 60;
             paper = gameObject.AddComponent<Image>();
             paper.raycastTarget = false;
-            paper.color = DinnerUI.Ink;
+            loading = transform.Find("LoadingPanel").GetComponent<Image>();
+            paper.color = loading.color = Color.black;
             gameObject.AddComponent<CafeMotion>().Initialize(clink);
             gameObject.AddComponent<CafeNavigation>();
             welcome = (RectTransform)panels[0].Find("WelcomePanel");
@@ -142,7 +146,8 @@ namespace CannibalCafe.SpeedEating
             bool cream = panels[0].gameObject.activeSelf || panels[1].gameObject.activeSelf ||
                          (chat.gameObject.activeInHierarchy && !reveal.gameObject.activeSelf) ||
                          victory.gameObject.activeInHierarchy;
-            paper.color = cream ? DinnerUI.Cream : DinnerUI.Ink;
+            paper.color = loading && loading.gameObject.activeInHierarchy ? Color.black :
+                cream ? DinnerUI.Cream : DinnerUI.Ink;
         }
 
         private void OnDestroy()

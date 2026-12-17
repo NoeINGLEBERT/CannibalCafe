@@ -216,7 +216,7 @@ namespace CannibalCafe.SpeedEating
 
         private bool HasMode => PlayerPrefs.GetString(modeKey, "") == "SpeedEating";
 
-        internal void Completed(int dates, bool won) => profile.Completed(dates, won);
+        internal void Completed(int meatDelta, bool won) => profile.Completed(meatDelta, won);
 
         private void Browse(bool browsing, bool animate = true)
         {

@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
@@ -55,15 +56,28 @@ namespace CannibalCafe.SpeedEating
             foreach (var receipt in receipts)
             {
                 if (receipt.victims.Length == 0) continue;
-                string[] names = Array.ConvertAll(receipt.victims, index => profiles[index].FullName);
                 var row = (RectTransform)Instantiate(round, rounds).transform;
                 CafeContour.Bind(row);
-                row.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, 55 + 40 * names.Length);
+                row.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, 55 + 40 * receipt.victims.Length);
                 Label(row, "RoundText", $"------- ROUND {receipt.round} -------");
-                var namesText = Label(row, "NameText", string.Join("\n", names));
-                namesText.textWrappingMode = TMPro.TextWrappingModes.NoWrap;
-                namesText.rectTransform.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, 40 * names.Length);
-                namesText.rectTransform.anchoredPosition = new Vector2(235, -55 - 20 * names.Length);
+                var template = Label(row, "NameText", "");
+                template.textWrappingMode = TextWrappingModes.NoWrap;
+                template.alignment = TextAlignmentOptions.MidlineLeft;
+                for (int i = 0; i < receipt.victims.Length; i++)
+                {
+                    var person = profiles[receipt.victims[i]];
+                    var name = i == 0 ? template : Instantiate(template, row);
+                    name.text = person.FullName;
+                    name.rectTransform.sizeDelta = new Vector2(342, 40);
+                    name.rectTransform.anchoredPosition = new Vector2(171, -75 - 40 * i);
+                    if (person.meatKg <= 0) continue;
+                    var kg = Instantiate(template, row);
+                    kg.name = "WeightText";
+                    kg.text = $"{person.meatKg} kg";
+                    kg.alignment = TextAlignmentOptions.MidlineRight;
+                    kg.rectTransform.sizeDelta = new Vector2(115, 40);
+                    kg.rectTransform.anchoredPosition = new Vector2(412, -75 - 40 * i);
+                }
             }
 
             SetCover(0);
@@ -108,10 +122,9 @@ namespace CannibalCafe.SpeedEating
             CafeMotion.Sound(Cue.Paper);
             yield return Tween(.45f, SetCover);
             CafeMotion.Sound(Cue.Confirm, .7f);
-            yield return new WaitForSecondsRealtime(2);
             next.interactable = false;
             next.gameObject.SetActive(true);
-            yield return Tween(.25f, t => arrow.alpha = t);
+            yield return Tween(.16f, t => arrow.alpha = t);
             next.interactable = true;
         }
 

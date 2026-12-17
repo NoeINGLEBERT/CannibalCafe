@@ -11,7 +11,7 @@ from contextlib import asynccontextmanager
 import aiohttp
 from aiohttp import web
 
-from game import HOOKS, Invalid, OPERATIONS, is_greeting, read_output, request_for
+from game import Invalid, OPERATIONS, card_quality, is_greeting, read_output, request_for
 
 PORT = 17871
 DEADLINES = {"bio": 40, "reply": 9, "conversations": 65,
@@ -32,13 +32,10 @@ class GameServer:
         self.model = os.environ.get("CANNIBALCAFE_MODEL", "qwen3.8:27b")
         self.speed_model = os.environ.get("CANNIBALCAFE_SPEED_MODEL") or self.model
 
-    def check_variety(self, operation, payload, output):
-        # Catch repeated profile hooks and identical introductions even in
+    def check_variety(self, operation, payload, output, remember=True):
+        # Catch repeated profile answers and identical introductions even in
         # independent games. Never cache a player's text or a generated line.
-        if operation == "speed-profile":
-            lines = [text for prompt, text in zip(payload["speaker"]["profile"]["prompts"], output["lines"])
-                     if prompt in HOOKS]
-        elif operation == "speed-reply" and is_greeting(payload):
+        if operation == "speed-profile" or (operation == "speed-reply" and is_greeting(payload)):
             lines = output["lines"]
         else:
             return
@@ -46,12 +43,14 @@ class GameServer:
         now = time.monotonic()
         for line in lines:
             words = re.sub(r"[^\w]+", "", line.casefold())
-            if len(words) < 14:
+            if operation != "speed-profile" and len(words) < 14:
                 continue
             key = hashlib.blake2b(words.encode(), key=self.salt, digest_size=16).digest()
-            if now - self.recent.get(key, -3601) < 3600:
-                raise Invalid("repeated opening")
+            if key in keys or now - self.recent.get(key, -3601) < 3600:
+                raise Invalid("repeated generation")
             keys.append(key)
+        if not remember:
+            return
         for key in keys:
             self.recent[key] = now
             self.recent.move_to_end(key)
@@ -83,6 +82,37 @@ class GameServer:
                 async with self.batch:
                     yield
 
+    async def sample(self, operation, payload, model, query, part=None, earlier=None):
+        """One component at a time, under the parent request's slot and deadline."""
+        best, best_score = None, -1
+        attempts = 3 if part else 2 if operation.startswith("speed-") else 1
+        for attempt in range(attempts):
+            if attempt:
+                query = request_for(operation, payload, model, wish=part == "wish")
+            async with self.http.post("http://127.0.0.1:11434/api/chat", json=query,
+                                      timeout=aiohttp.ClientTimeout(total=DEADLINES[operation])) as resp:
+                if resp.status != 200:
+                    raise aiohttp.ClientConnectionError("model unavailable")
+                try:
+                    result = read_output(operation, payload, await resp.json(), profile_part=part)
+                    if earlier:
+                        result = {"lines": earlier["lines"] + result["lines"]}
+                    self.check_variety(operation, payload, result, remember=False)
+                except (Invalid, ValueError, KeyError, TypeError, AttributeError):
+                    if attempt + 1 == attempts and best is None:
+                        raise
+                    continue
+                if part != "role":
+                    return result
+                # One more sample when the activity or writing style is hard to spot.
+                # Only valid, distinct completions enter the comparison.
+                score, target = card_quality(payload["speaker"], result["lines"])
+                if score > best_score:
+                    best, best_score = result, score
+                if score == target or attempt >= 1:
+                    break
+        return best
+
     async def generate(self, request):
         auth = request.headers.get("Authorization", "")
         if not auth.startswith("Bearer ") or self.tokens.get(auth[7:], 0) <= time.monotonic():
@@ -98,21 +128,13 @@ class GameServer:
             return error("invalid_payload", 400)
         try:
             async with self.capacity(operation), asyncio.timeout(DEADLINES[operation]):
-                # A bad completion gets one independent sample under the same
-                # deadline and slot. The relay never writes dialogue itself.
-                for attempt in range(2):
-                    async with self.http.post("http://127.0.0.1:11434/api/chat", json=ollama_request,
-                                              timeout=aiohttp.ClientTimeout(total=DEADLINES[operation])) as resp:
-                        if resp.status != 200:
-                            return error("model_unavailable", 503)
-                        try:
-                            result = read_output(operation, payload, await resp.json())
-                            self.check_variety(operation, payload, result)
-                            break
-                        except (Invalid, ValueError, KeyError, TypeError, AttributeError):
-                            if attempt or not operation.startswith("speed-"):
-                                raise
-                            ollama_request = request_for(operation, payload, model)
+                if operation == "speed-profile":
+                    pair = await self.sample(operation, payload, model, ollama_request, "role")
+                    wish = request_for(operation, payload, model, wish=True)
+                    result = await self.sample(operation, payload, model, wish, "wish", pair)
+                else:
+                    result = await self.sample(operation, payload, model, ollama_request)
+                self.check_variety(operation, payload, result)
         except web.HTTPTooManyRequests:
             return error("busy", 429)
         except asyncio.TimeoutError:

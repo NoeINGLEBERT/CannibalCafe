@@ -14,13 +14,13 @@ namespace CannibalCafe.SpeedEating
         [Serializable]
         sealed class Record
         {
-            public int portrait, dinners, dates, wins;
+            public int portrait, dinners, meatKg, wins;
         }
 
         const int Portraits = 16;
         readonly RectTransform panel;
         readonly PortraitRenderer portrait;
-        readonly TMP_Text nickname, dinners, dates, wins;
+        readonly TMP_Text nickname, dinners, meat, wins;
         readonly TMP_FontAsset heading, body, display;
         readonly Sprite solid, thin;
         readonly Button logout;
@@ -42,43 +42,46 @@ namespace CannibalCafe.SpeedEating
             thin = At<Image>(root, "MenuTabPanel/LookingForBanner/MenuSettingsButton").sprite;
             var arrow = At<Image>(canvas, "SpeedEatingPanel/OrderPanel/OrderPopUp/BackButton").sprite;
 
-            Header("My profile", 617, 47, 300);
-            var border = Shape(panel, "Portrait rim", 0, 379, 312, 312, Red, 156);
-            var plate = Shape(border, "Mount", 0, 0, 301, 301, Cream, 150);
+            Header("My profile", 622, 47, 300);
+            var border = Shape(panel, "Portrait rim", 0, 414, 282, 282, Red, 141);
+            var plate = Shape(border, "Mount", 0, 0, 272, 272, Cream, 136);
             portrait = Instantiate(At<PortraitRenderer>(canvas, "SpeedEatingPanel/ChatPanel/ProfileButton/Portrait"), plate);
             portrait.name = "Portrait";
             // The art layers in a portrait use a 500-unit canvas. Scale that
             // canvas as a whole instead of inheriting the tiny chat icon scale.
             Place((RectTransform)portrait.transform, 0, 0, 500, 500);
-            portrait.transform.localScale = Vector3.one * .562f;
+            portrait.transform.localScale = Vector3.one * .508f;
             portrait.gameObject.SetActive(true);
             foreach (int side in new[] { -1, 1 })
             {
                 var control = ActionButton(side < 0 ? "PreviousPortrait" : "NextPortrait",
-                    side * 251, 379, 92, 92, Color.white, 46, () => Choose(side));
+                    side * 251, 414, 92, 92, Color.white, 46, () => Choose(side));
                 var icon = CafeMotion.Paper(control.transform, "Arrow", Red);
                 icon.GetComponent<Image>().sprite = arrow;
                 Place(icon, 0, 0, 55, 55);
                 if (side > 0) icon.localScale = new Vector3(-1, 1, 1);
             }
-            nickname = Text(panel, "DisplayName", "", display, 67, Ink, 0, 147, 657, 92);
+            nickname = Text(panel, "DisplayName", "", display, 65, Ink, 0, 213, 657, 84);
 
-            var stats = Shape(panel, "Dinner history", 0, -26, 650, 200, Ink, 36);
+            var stats = Shape(panel, "Dinner history", 0, 63, 650, 172, Ink, 36);
             TMP_Text Score(int x, string label)
             {
-                var counter = Text(stats, label, "0", display, 68, Cream, x, 32, 180, 90);
-                Text(stats, label + " label", label, body, 33, Cream, x, -47, 188, 50);
+                var counter = Text(stats, label, "0", display, 62, Cream, x, 30, x == 0 ? 216 : 174, 76);
+                Text(stats, label + " label", label, body, 32, Cream, x, -40, 184, 48);
                 return counter;
             }
-            dinners = Score(-210, "Dinners");
-            dates = Score(0, "Dates");
-            wins = Score(210, "Wins");
-            foreach (int x in new[] { -105, 105 })
-                Rule(stats, x, 0, 2, 102, new Color32(152, 100, 120, 255));
-            Text(panel, "Local", "On this device", body, 27, muted, 0, -162, 550, 44);
-            Header("Preferences", -253, 39, 344);
-            drawSound = Toggle("AudioButton", "Sound", -351, () => !CafeMotion.Muted, CafeMotion.ToggleSound);
-            drawMotion = Toggle("MotionButton", "Reduced motion", -463, () => CafeMotion.Reduced, CafeMotion.ToggleMotion);
+            dinners = Score(-220, "Dinners");
+            meat = Score(0, "Meat");
+            wins = Score(220, "Wins");
+            foreach (int x in new[] { -118, 118 })
+                Rule(stats, x, 0, 2, 94, new Color32(152, 100, 120, 255));
+            Text(panel, "Meat rule", "Gain what you order. Lose your weight if eaten.", body, 27, muted, 0, -60, 654, 38);
+            Text(panel, "Local", "Saved on this device", body, 23, muted, 0, -95, 550, 35);
+            Header("Preferences", -153, 39, 344);
+            drawSound = Toggle("AudioButton", "Sound", -232, () => !CafeMotion.Muted, CafeMotion.ToggleSound);
+            Volume("Music", -322, true);
+            Volume("Effects", -412, false);
+            drawMotion = Toggle("MotionButton", "Reduced motion", -502, () => CafeMotion.Reduced, CafeMotion.ToggleMotion);
             logout = ActionButton("LogOutButton", 0, -608, 416, 86, Red, 23, leave, outline: true);
             Text(logout.transform, "Label", "Log out", display, 50, Red, 0, 0, 375, 78);
         }
@@ -102,7 +105,8 @@ namespace CannibalCafe.SpeedEating
         {
             ShowPortrait();
             dinners.text = record.dinners.ToString();
-            dates.text = record.dates.ToString();
+            meat.text = $"{record.meatKg} kg";
+            meat.color = record.meatKg < 0 ? new Color32(255, 156, 162, 255) : Cream;
             wins.text = record.wins.ToString();
             drawSound();
             drawMotion();
@@ -112,11 +116,11 @@ namespace CannibalCafe.SpeedEating
 
         internal void SetBusy(bool waiting) => logout.interactable = !waiting;
 
-        internal void Completed(int count, bool won)
+        internal void Completed(int meatDelta, bool won)
         {
             if (record == null) return;
             record.dinners++;
-            record.dates += count;
+            record.meatKg += meatDelta;
             if (won) record.wins++;
             Save();
         }
@@ -153,10 +157,44 @@ namespace CannibalCafe.SpeedEating
             CafeMotion.Pop(portrait.transform, .91f);
         }
 
+        void Volume(string name, int y, bool music)
+        {
+            var row = Shape(panel, name, 0, y, 650, 80, Color.white, 22);
+            var caption = Text(row, "Label", name, body, 34, Ink, -228, 0, 134, 64);
+            caption.alignment = TextAlignmentOptions.MidlineLeft;
+            var value = Text(row, "Value", "", body, 31, muted, 244, 0, 108, 64);
+            value.alignment = TextAlignmentOptions.MidlineRight;
+
+            var hit = CafeMotion.Paper(row, "Volume", Color.clear);
+            Place(hit, 6, 0, 352, 80);
+            hit.GetComponent<Image>().raycastTarget = true;
+            var track = Shape(hit, "Track", 0, 0, 302, 12, new Color32(232, 220, 223, 255), 6);
+            var fill = Shape(track, "Fill", 0, 0, 0, 0, Red, 6);
+            var knob = Shape(track, "Knob", 0, 0, 42, 30, Red, 21);
+            Shape(knob, "Centre", 0, 0, 19, 19, Color.white, 10);
+            var slider = hit.gameObject.AddComponent<CafeVolumeSlider>();
+            slider.targetGraphic = knob.GetComponent<Image>();
+            slider.navigation = new Navigation { mode = Navigation.Mode.Explicit };
+            slider.transition = Selectable.Transition.None;
+            slider.minValue = 0;
+            slider.maxValue = 100;
+            slider.wholeNumbers = true;
+            slider.fillRect = fill;
+            slider.handleRect = knob;
+            slider.previewEffect = !music;
+            slider.SetValueWithoutNotify(music ? CafeMotion.Music : CafeMotion.Effects);
+            value.text = $"{(int)slider.value}%";
+            slider.onValueChanged.AddListener(v =>
+            {
+                CafeMotion.SetVolume(music, (int)v);
+                value.text = $"{(int)v}%";
+            });
+        }
+
         Action Toggle(string name, string label, int y, Func<bool> enabled, Action toggle)
         {
             Action refresh = null;
-            var button = ActionButton(name, 0, y, 650, 98, Color.white, 23, () =>
+            var button = ActionButton(name, 0, y, 650, 80, Color.white, 22, () =>
             {
                 toggle();
                 refresh();

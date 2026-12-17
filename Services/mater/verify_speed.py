@@ -1,4 +1,4 @@
-"""Fictional 60-second date against the deployed relay or a temporary loopback instance."""
+"""Fictional 90-second date against the deployed relay or a temporary loopback instance."""
 import argparse
 import asyncio
 import re
@@ -44,7 +44,7 @@ def check(base, variety=False):
         cards = [generate("speed-profile", {"speaker": speaker}, 3)[0] for _ in range(4)]
         speaker["profile"]["answers"] = cards[0]
         same = {"speaker": speaker, "partner": partner["profile"], "focus": 0, "memories": [],
-                "history": [], "secondsLeft": 60}
+                "history": [], "secondsLeft": 90}
         intros = [generate("speed-reply", same, 1)[0][0] for _ in range(4)]
         two = {**same, "bubbles": 2, "history": [{"senderIndex": 1, "text": "Tell me about your jazz story"}]}
         doubles = [generate("speed-reply", two, 2)[0] for _ in range(4)]
@@ -56,11 +56,11 @@ def check(base, variety=False):
         returns = [generate("speed-reply", {**same, "memories": dates}, 1)[0][0] for _ in range(4)]
         leads = {re.sub(r"\W+", "", pair[0].casefold()) for pair in doubles}
         print("First part of doubles", len(leads), "/", len(doubles), "distinct")
-        for label, rows in (("card", [c[0] for c in cards]), ("hello", intros),
+        for label, rows in (("card", [line for c in cards for line in c]), ("hello", intros),
                             ("two", [" ".join(pair) for pair in doubles]), ("return", returns)):
             different = len({re.sub(r"\W+", "", t.casefold()) for t in rows})
             print(label, different, "/", len(rows), "distinct")
-            if different < 3:
+            if different < (len(rows) if label == "card" else 3):
                 raise VerificationError(f"Pas assez de variation pour {label}")
         hits = sum(bool(re.search(r"\b(?:hazel|cat|kitten|kitty|feline)\b", s, re.I)) for s in returns)
         print("Shared detail", hits, "/", len(returns))
@@ -130,7 +130,7 @@ def check(base, variety=False):
             history.append({"senderIndex": 1, "text": question})
         result, ms = generate("speed-reply", {
             "speaker": speaker, "partner": partner["profile"], "history": history, "memories": [memory],
-            "secondsLeft": 60 - 11 * i}, 1)
+            "secondsLeft": 90 - 11 * i}, 1)
         history.append({"senderIndex": 0, "text": result[0]})
         timings.append(ms)
         if i == 4:

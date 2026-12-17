@@ -61,11 +61,20 @@ namespace CannibalCafe.SpeedEating
 
         public IEnumerator Generate(Action<DatingProfile> completed)
         {
+            var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            bool Unique(string[] lines)
+            {
+                var keys = lines.Select(s => new string(s.Where(char.IsLetterOrDigit).ToArray())).ToArray();
+                if (keys.Any(k => k.Length == 0 || used.Contains(k)) ||
+                    keys.Distinct(used.Comparer).Count() != keys.Length) return false;
+                used.UnionWith(keys);
+                return true;
+            }
             foreach (var character in cast)
             {
                 var payload = new { speaker = character.Role() };
                 var profile = character.Profile;
-                yield return Request("speed-profile", payload, 3, 45, lines => profile.answers = lines);
+                yield return Request("speed-profile", payload, 3, 45, lines => profile.answers = lines, accept: Unique);
                 completed(profile);
                 yield return null;
             }
@@ -137,7 +146,7 @@ namespace CannibalCafe.SpeedEating
         // Failed jobs stay at their exact call site until either player retries.
         // A late response from a different job cannot dismiss the pause.
         IEnumerator Request(string operation, object payload, int count, int timeout, Action<string[]> success,
-            Func<bool> relevant = null)
+            Func<bool> relevant = null, Func<string[], bool> accept = null)
         {
             int ticket = ++requests;
             while (true)
@@ -152,12 +161,13 @@ namespace CannibalCafe.SpeedEating
                 int attempt = retry;
                 bool live = operation == "speed-reply";
                 float deadline = Time.realtimeSinceStartup + timeout;
-                AiResult<string[]> response = null;
+                string problem = null;
                 for (int i = 0; i < 3; i++)
                 {
                     if (State == ModelState.Unavailable || attempt != retry) break;
                     int remaining = Mathf.CeilToInt(deadline - Time.realtimeSinceStartup);
                     if (remaining <= 0) break;
+                    AiResult<string[]> response = null;
 #if UNITY_EDITOR || CANNIBALCAFE_TEST_PLAYER
                     if (TestTransport != null)
                     {
@@ -173,17 +183,23 @@ namespace CannibalCafe.SpeedEating
                     if (response?.Success == true && response.Value.Length == count &&
                         response.Value.All(line => !string.IsNullOrWhiteSpace(line) && line.Length <= 280))
                     {
+                        if (accept != null && !accept(response.Value))
+                        {
+                            problem = "duplicate profile answer";
+                            continue;
+                        }
                         if (State == ModelState.Retrying && attempt == retry) Change(ModelState.Ready);
                         success(response.Value);
                         yield break;
                     }
-                    bool rejected = response?.ErrorCode == "invalid_model_response";
+                    problem = response?.ErrorCode;
+                    bool rejected = problem == "invalid_model_response";
                     if (i == 2 || !(response?.ErrorCode == "busy" || rejected && i == 0)) break;
                     yield return new WaitForSecondsRealtime(live ? .28f : .85f);
                     if (relevant?.Invoke() == false) yield break;
                 }
                 if (attempt != retry || State == ModelState.Unavailable) continue;
-                Debug.LogWarning($"Speed Eating paused for {operation} ({response?.ErrorCode ?? "no response"}).");
+                Debug.LogWarning($"Speed Eating paused for {operation} ({problem ?? "no response"}).");
                 heldBy = ticket;
                 Change(ModelState.Unavailable);
             }
@@ -224,7 +240,7 @@ namespace CannibalCafe.SpeedEating
             }).ToArray();
         }
 
-        // Adapted from Jones & Bergen for 60 s rounds. Reading and the variable pause
+        // Adapted from Jones & Bergen for 90 s rounds. Reading and the variable pause
         // stay separate from the faster mobile typing cadence.
         public static float TypingSeconds(string reply, string previousMessage)
         {

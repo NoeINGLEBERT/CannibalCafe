@@ -15,6 +15,12 @@ namespace CannibalCafe.SpeedEating
     {
         static bool guest;
 
+        [Serializable]
+        sealed class Result
+        {
+            public int dinners = 0, meatKg = 0;
+        }
+
         internal static string Id()
         {
             string key = null;
@@ -144,7 +150,7 @@ namespace CannibalCafe.SpeedEating
                         yield return new WaitForSecondsRealtime(1.5f);
                         var receipt = canvas.Find("SpeedEatingPanel/CheckPanel").GetComponent<DinnerCheck>();
                         receipt.OnDrag(new PointerEventData(EventSystem.current) { pressPosition = new Vector2(Screen.width, 0) });
-                        yield return new WaitForSecondsRealtime(3.1f);
+                        yield return new WaitForSecondsRealtime(.9f);
                         var proceed = receipt.transform.Find("ContinueButton").GetComponent<Button>();
                         if (!proceed.isActiveAndEnabled || !proceed.IsInteractable()) throw new Exception("Probe check");
                         proceed.onClick.Invoke();
@@ -188,6 +194,11 @@ namespace CannibalCafe.SpeedEating
                 yield return null;
             }
             if (dates != 10 || checks != 2 || !disconnected) throw new Exception("Probe did not complete two rounds");
+            var result = JsonUtility.FromJson<Result>(PlayerPrefs.GetString("SpeedEating.Profile." + id, "{}"));
+            int amount = guest ? -result.meatKg : result.meatKg;
+            if (result.dinners != 1 || amount < DatingProfile.MinKg || amount > DatingProfile.MaxKg)
+                throw new Exception("Probe settlement");
+            Debug.Log($"DINNER PROBE settled {result.meatKg} kg");
             yield return new WaitForSecondsRealtime(2);
             if (network.TestJoined) network.EndProbe();
             stop = Time.realtimeSinceStartup + 15;

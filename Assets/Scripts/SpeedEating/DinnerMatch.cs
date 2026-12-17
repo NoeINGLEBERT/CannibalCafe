@@ -18,10 +18,12 @@ namespace CannibalCafe.SpeedEating
     {
         public const int Population = 6;
         public const int RevealSeconds = 30;
-        public const int ChatSeconds = 60;
+        public const int ChatSeconds = 90;
         public const int Skip = -1;
         private const int Pending = -2;
         private readonly Random random;
+        private readonly Func<int, int> kilos;
+        private readonly int[] meat = new int[2];
         private readonly int[] orders = { Pending, Pending };
         private readonly int[,] preferences = new int[2, Population];
         private readonly List<int> alive = Enumerable.Range(0, Population).ToList();
@@ -39,10 +41,13 @@ namespace CannibalCafe.SpeedEating
         public int Deadline { get; private set; }
         public DinnerCycle Cycle => schedule[cycleIndex];
 
-        public DinnerMatch(Random random)
+        public DinnerMatch(Random random, Func<int, int> kilos)
         {
             this.random = random;
+            this.kilos = kilos;
         }
+
+        public int MeatDelta(int seat) => meat[seat];
 
         public bool SetReady(int seat, bool value, int now)
         {
@@ -127,6 +132,10 @@ namespace CannibalCafe.SpeedEating
             }
             for (int i = 0; i < orders.Length; i++)
             {
+                // A shared order is one line on the bill, but each diner ordered it.
+                // Settle all credits and debts together, even on a mutual elimination.
+                if (orders[i] != Skip) meat[i] += kilos(orders[i]);
+                if (victims.Contains(Humans[i])) meat[i] -= kilos(Humans[i]);
                 Cooldown[i] = orders[i] != Skip;
                 orders[i] = Pending;
             }

@@ -13,7 +13,7 @@ namespace CannibalCafe.SpeedEating
             var root = canvas.Find("LoadingPanel");
             root.SetAsLastSibling();
             var backdrop = root.GetComponent<Image>();
-            backdrop.color = DinnerUI.Ink;
+            backdrop.color = Color.black;
             backdrop.sprite = null;
             var emblem = (RectTransform)root.Find("GameIcon");
             emblem.gameObject.SetActive(true);

@@ -34,12 +34,43 @@ namespace CannibalCafe.SpeedEating
             Application.logMessageReceived += OnLog;
             string key = DinnerNetworkProbe.Id();
             var test = key != null ? DinnerNetworkProbe.Play(transform, key) :
+                Environment.GetCommandLineArgs().Contains("-cafeLoop") ? MusicLoop() :
                 Environment.GetCommandLineArgs().Contains("-cafeDates") ? DinnerConversationProbe.Run(this) :
                 Application.platform == RuntimePlatform.Android ? MobileInput() :
                 Environment.GetCommandLineArgs().Contains("-cafeGoogleUi") ? GooglePanel() : Play();
             while (!failed && test.MoveNext()) yield return test.Current;
             if (!failed) Debug.Log("DINNER SMOKE PASSED");
             Application.Quit(failed ? 1 : 0);
+        }
+
+        IEnumerator MusicLoop()
+        {
+            yield return null;
+            var source = GetComponents<AudioSource>().Single(s => s.loop);
+            Require(source.clip && source.clip.channels == 2 && source.clip.frequency == 48000, "stereo soundtrack");
+            // Advance this source's sample cursor silently, leaving every other source paused.
+            Require(AudioListener.pause && AudioListener.volume == 0, "test listener muted");
+            source.mute = true;
+            source.ignoreListenerPause = true;
+            source.timeSamples = source.clip.samples - source.clip.frequency;
+            source.Play();
+            float stop = Time.realtimeSinceStartup + 4;
+            int last = 0;
+            while (Time.realtimeSinceStartup < stop)
+            {
+                int current = source.timeSamples;
+                Require(source.mute && AudioListener.volume == 0, "muted mixer");
+                if (last > source.clip.samples - source.clip.frequency && current < source.clip.frequency && current > 0)
+                {
+                    Require(source.isPlaying, "music still playing");
+                    source.Stop();
+                    Debug.Log($"DINNER MUSIC LOOP PASSED {last} -> {current} of {source.clip.samples}");
+                    yield break;
+                }
+                if (current > 0) last = current;
+                yield return null;
+            }
+            throw new InvalidOperationException("No music loop detected, last frame " + last);
         }
 
         private void OnLog(string message, string trace, LogType type)
@@ -137,7 +168,7 @@ namespace CannibalCafe.SpeedEating
             target.onClick.Invoke();
         }
 
-        private static void Capture(string name)
+        internal static void Capture(string name)
         {
             if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null) return;
             var canvas = FindFirstObjectByType<CafeLobby>().GetComponent<Canvas>();
@@ -158,6 +189,7 @@ namespace CannibalCafe.SpeedEating
             canvas.worldCamera = null;
             camera.targetTexture = null;
             RenderTexture.ReleaseTemporary(target);
+            if (name == "splash") Require(image.GetPixel(2, 2).maxColorComponent < .01f, "black splash");
             if (name == "victory" || name == "create" || name == "welcome")
             {
                 var bottom = image.GetPixel(image.width / 2, 1);
@@ -362,6 +394,26 @@ namespace CannibalCafe.SpeedEating
             const string personal = "MainMenuPanel/ProfileTabPanel/";
             const string modes = "MainMenuPanel/MenuTabPanel/";
             Require(transform.Find(personal + "DisplayName").GetComponent<TMP_Text>().text == "Sylvian", "profile name");
+            var music = transform.Find(personal + "Music/Volume").GetComponent<Slider>();
+            var effects = transform.Find(personal + "Effects/Volume").GetComponent<Slider>();
+            int oldMusic = CafeMotion.Music, oldEffects = CafeMotion.Effects;
+            bool muted = CafeMotion.Muted;
+            var sources = GetComponents<AudioSource>();
+            Require(sources.Count(s => s.loop && s.clip && s.clip.name == "CafeScore") == 1, "one loop");
+            music.value = 17;
+            effects.value = 0;
+            Require(CafeMotion.Music == 17 && CafeMotion.Effects == 0, "mute effects separately");
+            effects.value = 75;
+            music.value = 0;
+            Require(CafeMotion.Music == 0 && CafeMotion.Effects == 75 &&
+                transform.Find(personal + "Music/Value").GetComponent<TMP_Text>().text == "0%", "mute music separately");
+            music.OnMove(new AxisEventData(EventSystem.current) { moveDir = MoveDirection.Right });
+            Require(CafeMotion.Music == 1 && CafeMotion.Effects == 75, "keyboard volume");
+            Click(personal + "AudioButton");
+            Require(CafeMotion.Muted != muted && CafeMotion.Music == 1 && CafeMotion.Effects == 75, "mute keeps mix");
+            Click(personal + "AudioButton");
+            music.value = oldMusic;
+            effects.value = oldEffects;
             Click(personal + "NextPortrait");
             yield return new WaitForSecondsRealtime(.42f);
             string preference = PlayerPrefs.GetString("SpeedEating.Profile." + testId);
@@ -428,8 +480,9 @@ namespace CannibalCafe.SpeedEating
                 if (seat == seatHere) client.Indicate(version, writing);
             });
             // Layout fixtures are isolated to the diagnostic build.
+            int sample = 0;
             table.TestTransport = (route, count) => Enumerable.Range(1, count)
-                .Select(i => $"Layout sample {i} for a fictional test profile with a longer answer").ToArray();
+                .Select(i => $"Layout sample {++sample} for a fictional test profile with a longer answer").ToArray();
             table.Start(1);
             table.UpdatePlayers(2);
             for (int i = 0; i < 80 && local.completed != 6; i++) yield return null;
@@ -456,6 +509,9 @@ namespace CannibalCafe.SpeedEating
             Require(!string.IsNullOrEmpty(local.voice) && !string.IsNullOrEmpty(guest.voice) &&
                 local.voice != guest.voice && !JsonUtility.ToJson(local).Contains(guest.voice), "own role cue only");
             me = local.profile;
+            int orderedKg = local.roster[guest.profile].meatKg;
+            Require(transform.Find(game + "SpeedEatingVillagerPanel/Anchor/Weight/WeightText")
+                .GetComponent<TMP_Text>().text == $"{local.roster[me].meatKg} kg", "weight on role");
             yield return new WaitForSecondsRealtime(.65f);
             Capture("reservation");
             yield return null;
@@ -481,7 +537,7 @@ namespace CannibalCafe.SpeedEating
                     table.Tick();
                     client.Tick(now);
                     Require(local.phase == Stage.Chat, "chat");
-                    Require(local.deadline - now == 60000, "60 second chat");
+                    Require(local.deadline - now == 90000, "90 second chat");
                     yield return new WaitForSecondsRealtime(.45f);
                     Click(game + "ChatPanel/LikePanel/LikeButton");
                     Require(!transform.Find(game + "ChatPanel/LikePanel/DislikeButton").gameObject.activeSelf, "hide dislike");
@@ -545,13 +601,13 @@ namespace CannibalCafe.SpeedEating
                         Require(input.text == "Unsent draft" && !input.isFocused, "Escape preserves draft");
                         bool hadLike = transform.Find(game + "ChatPanel/LikePanel/LikeButton").gameObject.activeSelf;
                         table.Pause(true);
-                        now += 72000;
+                        now += 102000;
                         table.Tick();
                         Require(local.phase == Stage.Chat, "background grace");
                         table.Pause(false);
                         table.Resync();
                         yield return null;
-                        Require(local.deadline - now == 60000 && messages.childCount == 3, "resume messages and timer");
+                        Require(local.deadline - now == 90000 && messages.childCount == 3, "resume messages and timer");
                         Require(input.text == "Unsent draft", "preserve draft locally");
                         Require(local.vote == (hadLike ? 1 : -1) &&
                             transform.Find(game + "ChatPanel/LikePanel/LikeButton").gameObject.activeSelf == hadLike &&
@@ -611,7 +667,12 @@ namespace CannibalCafe.SpeedEating
                 var check = transform.Find(game + "CheckPanel").GetComponent<DinnerCheck>();
                 if (round == 0) yield return Hit(Key.LeftArrow);
                 else check.OnDrag(new PointerEventData(EventSystem.current) { pressPosition = new Vector2(Screen.width, 0) });
-                yield return new WaitForSecondsRealtime(3.1f);
+                yield return new WaitForSecondsRealtime(.9f);
+                Require(transform.Find(game + "CheckPanel/ContinueButton").GetComponent<Button>().IsInteractable() &&
+                    transform.Find(game + "CheckPanel/ContinueButton").gameObject.activeInHierarchy, "prompt continue");
+                if (round == 1)
+                    Require(check.GetComponentsInChildren<TMP_Text>().Single(label => label.name == "WeightText")
+                        .text == $"{orderedKg} kg", "ordered kg");
                 Capture("check");
                 yield return null;
                 Click(game + "CheckPanel/ContinueButton");
@@ -623,6 +684,7 @@ namespace CannibalCafe.SpeedEating
                 table.Handle(other, guest.version, Intent.Continue, 0, null);
             }
             Require(local.phase == Stage.Victory && guest.profile == me, "victory");
+            Require(local.meatDelta == orderedKg && guest.meatDelta == -orderedKg, "private credit and debt");
             yield return new WaitForSecondsRealtime(.95f);
             Capture("victory");
             table.Resync();
@@ -637,7 +699,7 @@ namespace CannibalCafe.SpeedEating
             yield return new WaitForSecondsRealtime(.6f);
             const string stats = personal + "Dinner history/";
             Require(transform.Find(stats + "Dinners").GetComponent<TMP_Text>().text == "1" &&
-                    transform.Find(stats + "Dates").GetComponent<TMP_Text>().text == "10" &&
+                    transform.Find(stats + "Meat").GetComponent<TMP_Text>().text == $"{orderedKg} kg" &&
                     transform.Find(stats + "Wins").GetComponent<TMP_Text>().text == "1", "one completed dinner on resync");
             Capture("history");
             Click("MainMenuPanel/TabsPanel/MenuTabButton");
@@ -650,6 +712,15 @@ namespace CannibalCafe.SpeedEating
             yield return new WaitForSecondsRealtime(.45f);
             Click("MainMenuPanel/TabsPanel/ProfileTabButton");
             Require(transform.Find(stats + "Dinners").GetComponent<TMP_Text>().text == "0", "separate dinner history");
+            Require(transform.Find(stats + "Meat").GetComponent<TMP_Text>().text == "0 kg", "separate meat history");
+            menu.Completed(-orderedKg, false);
+            Click("MainMenuPanel/TabsPanel/MenuTabButton");
+            yield return new WaitForSecondsRealtime(.4f);
+            Click("MainMenuPanel/TabsPanel/ProfileTabButton");
+            yield return new WaitForSecondsRealtime(.5f);
+            Require(transform.Find(stats + "Meat").GetComponent<TMP_Text>().text == $"-{orderedKg} kg", "meat debt");
+            Capture("debt");
+            PlayerPrefs.DeleteKey("SpeedEating.Profile." + testId + "other");
             if (keys != null) InputSystem.RemoveDevice(keys);
             PlayerPrefs.DeleteKey("SpeedEating.Tab." + testId + "other");
             PlayerPrefs.DeleteKey("SpeedEating.Tab." + testId);

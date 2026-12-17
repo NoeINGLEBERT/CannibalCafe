@@ -11,7 +11,7 @@ namespace CannibalCafe.SpeedEating
         private DatingProfile[] roster;
         private bool submitted, recorded;
         private readonly Action<int, bool> completed;
-        private int dates, assigned = -1;
+        private int assigned = -1;
         public Stage Phase => state?.phase ?? Stage.Lobby;
         public ModelState Model => state?.model ?? ModelState.Ready;
         public int Version => state?.version ?? 0;
@@ -66,7 +66,6 @@ namespace CannibalCafe.SpeedEating
             submitted = false;
             roster = null;
             assigned = -1;
-            dates = 0;
             recorded = false;
             view.Hide();
         }
@@ -89,7 +88,9 @@ namespace CannibalCafe.SpeedEating
                 for (int i = 0; i < update.roster.Length; i++)
                 {
                     var p = update.roster[i];
-                    if (p == null || p.index != i || p.answers?.Length != 3 || p.prompts?.Length != 3) return false;
+                    if (p == null || p.index != i || p.answers?.Length != 3 || p.prompts?.Length != 3 ||
+                        (p.meatKg != 0 && (p.meatKg < DatingProfile.MinKg || p.meatKg > DatingProfile.MaxKg)))
+                        return false;
                 }
             }
             bool hasProfiles = roster != null || update.sync;
@@ -117,6 +118,8 @@ namespace CannibalCafe.SpeedEating
                         return false;
                     break;
                 case Stage.Victory:
+                    if (update.meatDelta < -DatingProfile.MaxKg ||
+                        update.meatDelta > (DinnerMatch.Population - 1) * DatingProfile.MaxKg) return false;
                     if (!hasProfiles || (update.profile != -1 && !ValidId(update.profile))) return false;
                     break;
                 default: return false;
@@ -130,14 +133,12 @@ namespace CannibalCafe.SpeedEating
             if (state != null && update.version < state.version) return;
             if (!update.sync && state != null && update.version == state.version &&
                 Phase != Stage.Lobby && Phase != Stage.Reservation) return;
-            // A resume snapshot repeats the current phase. Count each chat and
-            // each completed dinner exactly once, even if the player reconnects.
+            // A resume snapshot may repeat the result. Settle the dinner just once.
             if (update.phase == Stage.Reservation) assigned = update.profile;
-            if (update.phase == Stage.Chat && state?.version != update.version) dates++;
             if (update.phase == Stage.Victory && !recorded && assigned >= 0)
             {
                 recorded = true;
-                completed?.Invoke(dates, update.profile == assigned);
+                completed?.Invoke(update.meatDelta, update.profile == assigned);
             }
             state = update;
             submitted = state.waiting;

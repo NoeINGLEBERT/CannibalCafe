@@ -17,7 +17,7 @@ namespace CannibalCafe.SpeedEating
         readonly Vector3[] corners = new Vector3[4];
         TMP_InputField focus;
         RectTransform ring;
-        Button marked;
+        Selectable marked;
         Transform connection, join, order, reactions;
         float keyboardUntil;
 
@@ -117,7 +117,8 @@ namespace CannibalCafe.SpeedEating
             {
                 if (!scope) scope = transform;
                 foreach (var target in scope.GetComponentsInChildren<Selectable>())
-                    if ((target is Button || target is TMP_InputField) && Enabled(target)) stops.Add(target);
+                    if ((target is Button || target is TMP_InputField || target is CafeVolumeSlider) && Enabled(target))
+                        stops.Add(target);
                 stops.Sort((a, b) =>
                 {
                     Vector2 pa = a.transform.position, pb = b.transform.position;
@@ -135,7 +136,7 @@ namespace CannibalCafe.SpeedEating
         {
             events.SetSelectedGameObject(target.gameObject);
             if (target is TMP_InputField field) field.ActivateInputField();
-            marked = target as Button;
+            marked = target is TMP_InputField ? null : target;
             if (!marked) return;
             // Tab through long lists without letting the focus leave the viewport.
             var scroll = target.GetComponentInParent<ScrollRect>();

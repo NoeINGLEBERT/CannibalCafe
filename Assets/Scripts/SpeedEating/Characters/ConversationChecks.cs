@@ -13,6 +13,26 @@ namespace CannibalCafe.SpeedEating
         public static void Run(DatingCatalog catalog)
         {
             var cast = catalog.CreateTable();
+            HashSet<string> Pool(UnityEngine.TextAsset asset) => new(asset.text.Split('\n').Select(s => s.Trim()).Where(s => s != ""));
+            var passions = Pool(catalog.passionPrompts);
+            var wishes = Pool(catalog.lookingForPrompts);
+            var opinions = Pool(catalog.opinions);
+            var preferences = Pool(catalog.lookingFor);
+            var jokers = Pool(catalog.jokerPrompts);
+            Require(passions.Count == 12 && wishes.Count == 12 && jokers.Count == 5 && preferences.Count == 20,
+                "original prompts and menu preferences");
+            foreach (var actor in cast)
+            {
+                int first = Array.FindIndex(actor.Profile.prompts, passions.Contains);
+                Require(first == 0 || first == 1, "one passion");
+                string other = actor.Profile.prompts[1 - first];
+                Require(wishes.Contains(actor.Profile.prompts[2]) && preferences.Contains(actor.Subjects[2]),
+                    "both meanings from lookingfors");
+                if (other == "Two truths and a lie")
+                    Require(TextingVoice.Cue(actor).Contains("Lie #" + actor.Subjects[1 - first]), "bluff cue");
+                else Require(jokers.Contains(other) ? actor.Subjects[1 - first] == "" : opinions.Contains(actor.Subjects[1 - first]),
+                    "dedicated joker or database opinion");
+            }
             var topics = new HashSet<string>(catalog.passions.text.Split('\n').Select(row => row.Trim()));
             Require(cast.SelectMany(a => a.Subjects).Where(topics.Contains).Where(s => s != "").Distinct().Count() == 6 &&
                 cast.SelectMany(a => a.Profile.prompts).Distinct().Count() == 18 &&

@@ -2,7 +2,7 @@ import copy
 import json
 import unittest
 
-from game import Invalid, read_output, request_for
+from game import Invalid, TASTE_CONTEXTS, TASTE_WORDS, card_quality, matches_taste, read_output, request_for
 
 
 def participant(index):
@@ -33,7 +33,7 @@ class SpeedEatingTests(unittest.TestCase):
         self.speaker["profile"]["answers"] = [None] * 3
         data = {"speaker": self.speaker}
         request = request_for("speed-profile", data, "local")
-        self.assertEqual(request["format"]["properties"]["lines"]["minItems"], 3)
+        self.assertEqual(request["format"]["required"], self.speaker["profile"]["prompts"][:2])
         self.assertIn("answer_order", request["messages"][0]["content"])
         model_input = json.loads(request["messages"][1]["content"])
         self.assertNotIn("subjects", model_input["speaker"])
@@ -62,7 +62,9 @@ class SpeedEatingTests(unittest.TestCase):
         self.assertEqual(role["primary"], self.speaker["primary"])
         answers = json.loads(profile["messages"][1]["content"])["answer_order"]
         self.assertIn("angle", answers[0])
-        self.assertIn("notice", answers[2])
+        preference = request_for("speed-profile", data, "local", wish=True)
+        self.assertIn("notice", json.loads(preference["messages"][1]["content"])["preference"])
+        self.assertNotIn("Baking", preference["messages"][1]["content"])
         self.assertNotIn("notice", answers[0])
         self.assertEqual(before, data)
         self.reply["history"] = [{"senderIndex": 3, "text": "Where do you work?"}]
@@ -109,9 +111,9 @@ class SpeedEatingTests(unittest.TestCase):
         self.speaker["profile"]["prompts"][2] = "I'll fall for you if"
         self.speaker["profile"]["answers"] = [None] * 3
         data = {"speaker": self.speaker}
-        request = request_for("speed-profile", data, "local")
-        order = json.loads(request["messages"][1]["content"])["answer_order"]
-        self.assertIn("clause", order[2]["form"])
+        request = request_for("speed-profile", data, "local", wish=True)
+        order = json.loads(request["messages"][1]["content"])["preference"]
+        self.assertIn("clause", order["form"])
         lines = ["the first batch of sourdough", "Chopin at midnight", "You smelling like fresh basil"]
         with self.assertRaises(Invalid):
             read_output("speed-profile", data, result(lines))
@@ -120,18 +122,113 @@ class SpeedEatingTests(unittest.TestCase):
             lines[2] = line
             self.assertEqual(read_output("speed-profile", data, result(lines))["lines"][2], line.lower())
 
-    def test_date_preference_uses_the_person_not_the_menu_description(self):
+    def test_invitation_does_not_repeat_the_printed_heading(self):
+        self.speaker["profile"]["answers"] = [None] * 3
+        self.speaker["subjects"][2] = "A carefully plated cut with a glossy glaze (Someone with style)"
+        data = {"speaker": self.speaker}
+        lines = ["baking bread at dawn", "Chopin at midnight", ""]
+        for heading in ("Together, we could", "Instead of drinks, let's"):
+            self.speaker["profile"]["prompts"][2] = heading
+            for invitation in ("", "Let’s ", "let's ", "we could ", heading + " "):
+                plan = "get dressed up and sneak into a gallery"
+                lines[2] = invitation + plan
+                self.assertEqual(read_output("speed-profile", data, result(lines))["lines"][2], plan)
+            for bad in ("Let's get dressed", "we could go somewhere quiet tonight", "I like polished shoes"):
+                with self.assertRaises(Invalid):
+                    read_output("speed-profile", data, result(lines[:2] + [bad]))
+        self.speaker["profile"]["prompts"][2] = "An essential to a successful first date is"
+        with self.assertRaises(Invalid):
+            read_output("speed-profile", data, result(lines[:2] + ["I love your polished leather shoes"]))
+
+    def test_date_preference_uses_both_the_person_and_the_menu_description(self):
         self.speaker["subjects"][2] = "A richly marbled cut (Someone who tells dry jokes)"
         self.speaker["profile"]["answers"] = [None] * 3
         data = {"speaker": self.speaker}
         before = copy.deepcopy(data)
-        raw = request_for("speed-profile", data, "local")["messages"][1]["content"]
-        self.assertNotIn("marbled", raw)
-        self.assertEqual(json.loads(raw)["answer_order"][2]["about"], "Someone who tells dry jokes")
+        raw = request_for("speed-profile", data, "local", wish=True)["messages"][1]["content"]
+        self.assertEqual(json.loads(raw)["preference"]["menu_hint"], "A richly marbled cut")
+        self.assertEqual(json.loads(raw)["preference"]["about"], "Someone who tells dry jokes")
         self.assertEqual(before, data)
         lines = ["baking bread at dawn", "Chopin at midnight", "someone who tells dry jokes"]
         with self.assertRaises(Invalid):
             read_output("speed-profile", data, result(lines))
+
+    def test_looking_for_requires_a_hint_and_is_a_fact_for_later_dates(self):
+        self.speaker["subjects"][2] = "A cut that rewards slow cooking (Someone reserved who opens up over time)"
+        self.speaker["profile"]["answers"] = [None] * 3
+        data = {"speaker": self.speaker}
+        request = request_for("speed-profile", data, "local", wish=True)
+        last = json.loads(request["messages"][1]["content"])["preference"]
+        self.assertIn("slow cooking", last["menu_hint"])
+        self.assertIn("opens up", last["about"])
+        lines = ["baking the world's longest baguette", "that piano at the station", "walking around the block"]
+        with self.assertRaises(Invalid):
+            read_output("speed-profile", data, result(lines))
+        lines[2] = "a slow dance with someone who takes time to open up"
+        card = self.speaker["profile"]
+        card["answers"] = read_output("speed-profile", data, result(lines))["lines"]
+        self.reply["history"] = [{"senderIndex": 3, "text": "What's your ideal date?"}]
+        prompt = request_for("speed-reply", self.reply, "local")["messages"][1]["content"]
+        self.assertEqual(json.loads(prompt)["my_card_detail"]["my_answer"], lines[2])
+        self.assertNotIn("slow cooking", prompt)
+
+    def test_personal_jokers_match_this_role_only(self):
+        card = self.speaker["profile"]
+        card["answers"] = [None] * 3
+        self.speaker["subjects"][1] = ""
+        for heading in ("I have the same energy as", "My love language is", "I'm the type of texter who",
+                        "My texting style is best described as"):
+            card["prompts"][1] = heading
+            request = request_for("speed-profile", {"speaker": self.speaker}, "local")
+            slots = json.loads(request["messages"][1]["content"])["answer_order"]
+            self.assertEqual(slots[0]["about"], "Baking")
+            if "text" in heading:
+                self.assertIn("owercase", slots[1]["about"])
+            else:
+                self.assertEqual(slots[1]["about"], {"work": "Chef", "trait": "Bold"})
+
+    def test_each_preference_has_a_context_and_an_independent_culinary_cue(self):
+        self.assertEqual(set(TASTE_WORDS), set(TASTE_CONTEXTS))
+        self.assertEqual(len(TASTE_CONTEXTS), 20)
+        self.assertFalse(matches_taste("An aged cut", "we get to meet again"))
+        self.assertTrue(matches_taste("An aged cut", "sharing stories with a seasoned traveler"))
+        self.assertTrue(matches_taste("A carefully plated cut", "you like dressing up for the opera"))
+
+    def test_texting_joker_itself_shows_the_writing_style(self):
+        self.speaker["primary"] = "Repeating punctuation"
+        self.speaker["profile"]["prompts"][1] = "I'm the type of texter who"
+        self.assertEqual(card_quality(self.speaker, ["my baking win!!", "texts friends a lot"]), (1, 2))
+        self.assertEqual(card_quality(self.speaker, ["my baking win", "sends 'meet me at ten??'"]), (2, 2))
+
+    def test_private_bluff_order_survives_a_follow_up_question(self):
+        card = self.speaker["profile"]
+        card["prompts"][1] = "Two truths and a lie"
+        raw = {"My ideal date involves": "a long picnic in the woods",
+               "Two truths and a lie": {"work": "I run the grill", "hobby": "I bake for friends",
+                                       "bluff": "I play the harp"},
+               "Ask me about": "my first baking contest"}
+        response = {"done": True, "message": {"content": json.dumps(raw)}}
+        for position in range(1, 4):
+            self.speaker["subjects"][1] = str(position)
+            card["answers"] = [None] * 3
+            data = {"speaker": self.speaker}
+            request = request_for("speed-profile", data, "local")
+            self.assertEqual(request["format"]["properties"][card["prompts"][1]]["type"], "object")
+            card["answers"] = read_output("speed-profile", data, response)["lines"]
+            self.assertEqual(card["answers"][0], "my first baking contest")
+            self.assertEqual(card["answers"][1].split("; ")[position - 1], "i play the harp")
+            self.reply["history"] = [{"senderIndex": 3, "text": "Which one was a lie?"}]
+            request = request_for("speed-reply", self.reply, "local")
+            detail = json.loads(request["messages"][1]["content"])["my_card_detail"]
+            self.assertEqual((detail["lie_number"], detail["bluff"]), (position, "i play the harp"))
+
+    def test_unrecognized_headings_do_not_reach_the_model_schema(self):
+        card = self.speaker["profile"]
+        card["answers"] = [None] * 3
+        for heading in ("Invented question", card["prompts"][1]):
+            card["prompts"][0] = heading
+            with self.assertRaises(Invalid):
+                request_for("speed-profile", {"speaker": self.speaker}, "local")
 
     def test_music_request_calls_for_a_specific_recommendation(self):
         self.reply["history"] = [{"senderIndex": 3, "text": "Any music you'd recommend? 💜"}]
@@ -503,7 +600,7 @@ class SpeedEatingTests(unittest.TestCase):
         self.reply["secondsLeft"] = 60
         self.speaker["primary"] = "Overuse internet slang"
         request = request_for("speed-reply", self.reply, "local")
-        self.assertIn("one minute", request["messages"][0]["content"])
+        self.assertIn("90 seconds", request["messages"][0]["content"])
         self.assertIn("At most one slang", request["messages"][0]["content"])
         self.assertFalse(request["think"])
         self.assertLessEqual(request["options"]["num_predict"], 75)

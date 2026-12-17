@@ -26,6 +26,7 @@ namespace CannibalCafe.SpeedEating
         public int[] choices;
         public DatingProfile[] roster;
         public int profile = -1;
+        public int meatDelta;
         public string voice;
         public Receipt[] receipts;
         public bool sync, waiting;
@@ -77,7 +78,7 @@ namespace CannibalCafe.SpeedEating
             this.deliver = deliver;
             this.indicate = indicate;
             ai = new SpeedEatingAI(relay);
-            match = new DinnerMatch(random);
+            match = new DinnerMatch(random, id => profiles[id].meatKg);
             ai.StateChanged += () =>
             {
                 UpdateClock();
@@ -258,6 +259,7 @@ namespace CannibalCafe.SpeedEating
                         break;
                     case Stage.Victory:
                         update.profile = match.Winner;
+                        update.meatDelta = match.MeatDelta(i);
                         break;
                 }
                 publish(i, update);
