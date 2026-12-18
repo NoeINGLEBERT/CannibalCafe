@@ -53,9 +53,12 @@ namespace CannibalCafe.SpeedEating
             order = Text(victory, "DateLabel", "", heading, 31, Gold, 190, -82, 340, 49);
 
             receipt = Shape(victory, "Receipt", 0, -355, 680, 372, Cream, 36);
+            Place(CafeMotion.Paper(receipt, "Rule", Red), 0, 155, 176, 3);
+            const int footerY = -139;
+            Text(receipt, "Closing", "Bon appétit", heading, 34, Ink, 0, footerY, 242, 52);
             foreach (int side in new[] { -1, 1 })
-                Place(CafeMotion.Paper(receipt, "Rule", Red), 0, side * 155, 176, 3);
-            message = Text(receipt, "Message", "", body, 40, Ink, 0, 0, 606, 275);
+                Place(CafeMotion.Paper(receipt, "ClosingRule", Red), side * 204, footerY, 132, 3);
+            message = Text(receipt, "Message", "", body, 40, Ink, 0, 14, 606, 244);
             message.textWrappingMode = TextWrappingModes.Normal;
             victory.Find("SkipButton").SetAsLastSibling();
         }
@@ -128,7 +131,7 @@ namespace CannibalCafe.SpeedEating
             title.text = draw ? "Dinner for two" : won ? "Order confirmed" : "On the menu";
             order.text = draw ? "Your date" : won ? "Your order" : "Ordered you";
             message.text = draw
-                ? $"You've decided to share a passionate meal with {partner.FullName}. Bon appétit! Thank you for using our services."
+                ? $"You've decided to share a passionate meal with {partner.FullName}. Thank you for using our services."
                 : won
                     ? $"Your order for {partner.FullName} has been successfully confirmed and will be delivered shortly. Thank you for using our services."
                     : "You've been selected as the main course. Don't disappoint your date! Thank you for using our services.";

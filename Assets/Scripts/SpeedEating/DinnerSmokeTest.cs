@@ -753,6 +753,11 @@ namespace CannibalCafe.SpeedEating
             yield return new WaitForSecondsRealtime(.95f);
             const string match = game + "VictoryPanel/";
             var body = transform.Find(match + "Receipt/Message").GetComponent<TMP_Text>();
+            var closing = transform.Find(match + "Receipt/Closing").GetComponent<TMP_Text>();
+            Require(closing.text == "Bon appétit" && !body.text.Contains(closing.text) &&
+                closing.font.faceInfo.familyName == "Cinzel" && !closing.isTextOverflowing &&
+                closing.transform.parent.GetComponentsInChildren<Image>().Count(image =>
+                    image.name == "ClosingRule" && image.color == DinnerUI.Red) == 2, "receipt closing");
             string expected = draw ? "passionate meal with " + cast[opponentId].FullName :
                 lose ? "selected as the main course" : "Your order for " + cast[opponentId].FullName;
             Require(local.opponent == opponentId && guest.opponent == me &&

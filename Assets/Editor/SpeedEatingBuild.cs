@@ -34,7 +34,8 @@ namespace CannibalCafe.SpeedEating
             {
                 PlayerSettings.SplashScreen.show = false;
                 PlayerSettings.SplashScreen.backgroundColor = Color.black;
-                if (version == "0.1" || version == "0.1.1") PlayerSettings.bundleVersion = "0.1.2";
+                if (version == "0.1" || version == "0.1.1" || version == "0.1.2")
+                    PlayerSettings.bundleVersion = "0.1.3";
                 var art = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Sprites/CannibalCafeIcon.png");
                 PlayerSettings.SetIcons(NamedBuildTarget.Unknown, new[] { art }, IconKind.Any);
                 if (!mobile)
@@ -47,7 +48,7 @@ namespace CannibalCafe.SpeedEating
 #if UNITY_ANDROID
                 if (mobile)
                 {
-                    if (versionCode < 3) PlayerSettings.Android.bundleVersionCode = 3;
+                    if (versionCode < 4) PlayerSettings.Android.bundleVersionCode = 4;
                     const string root = "Assets/Sprites/App Icon/CannibalCafeIcon";
                     var front = AssetDatabase.LoadAssetAtPath<Texture2D>(root + "Foreground.png");
                     var back = AssetDatabase.LoadAssetAtPath<Texture2D>(root + "Background.png");
