@@ -4,9 +4,9 @@
 
 ## De la réservation au rendez-vous
 
-L’hôte crée six rôles adultes à partir des données de [DatingCatalog.asset](../Assets/Scripts/SpeedEating/Characters/Resources/DatingCatalog.asset). Les âges suivent une loi normale centrée sur 32 ans avec un écart-type de 13 ans, tronquée de 18 à 81 ans. L’écart-type est un choix de réglage du prototype.
+L’hôte crée six rôles adultes à partir des données de [DatingCatalog.asset](https://github.com/NoeINGLEBERT/CannibalCafe/blob/test-AI/Assets/Scripts/SpeedEating/Characters/Resources/DatingCatalog.asset). Les âges suivent une loi normale centrée sur 32 ans avec un écart-type de 13 ans, tronquée de 18 à 81 ans. L’écart-type est un choix de réglage du prototype.
 
-La distribution choisit six passions, six styles principaux et six habitudes secondaires différents. Les **18 intitulés** d’une table sont tous distincts et proviennent des quatre listes d’origine dans [Assets/Databases](../Assets/Databases). Chaque fiche associe une passion à une opinion ou à une question joker et se termine par un souhait.
+La distribution choisit six passions, six styles principaux et six habitudes secondaires différents. Les **18 intitulés** d’une table sont tous distincts et proviennent des quatre listes d’origine dans [Assets/Databases](https://github.com/NoeINGLEBERT/CannibalCafe/tree/test-AI/Assets/Databases). Chaque fiche associe une passion à une opinion ou à une question joker et se termine par un souhait.
 
 - La passion et l’opinion viennent de `passions.txt` et `opinions.txt`. Mater-IA les reformule en un détail à creuser ou une prise de position.
 - Le joker décrit un geste lié au métier, une manière d’agir ou un exemple du style d’écriture. Pour **Two truths and a lie**, le modèle invente séparément deux faits liés au métier et à la passion et une fausse piste. L’hôte tire sa position et donne ce numéro uniquement au joueur qui incarne le rôle. Le relais retrouve la même fausse piste si tu interroges le personnage.
@@ -36,9 +36,13 @@ Pour les retrouvailles, le relais cherche un détail confié par le partenaire p
 
 Quand un joueur répète une question assez longue à la rencontre suivante, le relais peut isoler la première réponse du personnage et les nouveaux messages. Cela évite de lui faire rejouer la fin de son échange précédent. Une question sur la fiche reste liée à la fiche. Pour une nouvelle recommandation musicale, il reçoit jusqu’à trois suggestions qu’il a déjà faites à cette personne. Une demande explicite de rappel peut au contraire reprendre le même morceau. Si le partenaire signale en anglais qu’il a perdu un objet, le relais repère certaines demandes incompatibles avec cette perte. Dans ce cas il refuse la sortie et redemande une génération au modèle. Ce contrôle prend en compte les corrections du propriétaire, sans confondre deux rencontres différentes. Ces règles couvrent des formulations usuelles. Le modèle peut encore interpréter une intention de travers ou inventer un détail.
 
-Le chronométrage adapte l’équation 1 de Jones et Bergen aux rendez-vous de 90 secondes. Le personnage a une chance sur deux de prendre l’initiative. Il attend entre 3,3 et 6,85 secondes avant de commencer à rédiger. Le temps de lecture, la longueur de la réponse et le calcul du modèle modulent le délai final. Les points apparaissent pendant la frappe. Si le joueur écrit, le personnage lui laisse la main. Le client regroupe les messages rapprochés et ignore une réponse devenue obsolète.
+Le portrait et le nom apparaissent pendant 2,6 secondes. Les échanges entre personnages hors écran peuvent continuer en arrière-plan pendant la discussion. L’hôte ouvre le chat sans attendre leur résultat et accorde 90 secondes à la discussion.
 
-Le style du personnage influence la probabilité d’un deuxième message. L’ouverture reste simple. Le jeu évite deux réponses doubles consécutives et demande une seule bulle s’il reste moins de 12 secondes. Le modèle écrit chaque partie. Une courte pause et un nouveau signal de frappe séparent les deux bulles. Si le joueur reprend la parole, la suite en attente est annulée. Entre humains, le signal de saisie est temporaire et le brouillon reste sur l’appareil.
+Le personnage a une chance sur deux de prendre l’initiative. Il attend entre 3,6 et 7,25 secondes avant de demander une ouverture au modèle. Chaque rôle conserve un rythme de base pendant la partie. Le jeu additionne la lecture des messages rapprochés, une éventuelle réflexion, le calcul du modèle puis la rédaction. La durée dépend des caractères visibles, du style et d’une variation propre à chaque message. Une hésitation peut faire disparaître les trois points pendant 0,69 à 2,23 secondes. L’indicateur revient quand la frappe reprend. Le jeu simule le temps des corrections sans introduire de faute dans le texte généré.
+
+Les personnages peuvent taper en même temps que le joueur. Une question reçue tôt interrompt le brouillon. Pendant le dernier tiers de la frappe, une réponse presque terminée peut encore partir si une seule nouvelle bulle vient d’arriver. Le jeu demande alors une réponse distincte à cette dernière bulle. Seule la copie envoyée pour cette demande présente la question en dernier. Les écrans, les souvenirs et les reprises conservent l’ordre réel des envois. Une ouverture ou une seconde bulle facultative ne bénéficie jamais de cette exception.
+
+Le style du personnage influence la probabilité d’un deuxième message. L’ouverture reste simple. Le jeu évite deux réponses doubles consécutives et demande une seule bulle quand le budget arrondi passe sous 18 secondes. Le modèle écrit chaque partie. Une courte pause et un nouveau signal de frappe séparent les deux bulles. Si le joueur reprend la parole, la suite en attente est annulée. Une réponse trop longue pour le temps restant ne part pas en accéléré. Entre humains, le signal de saisie est temporaire et le brouillon reste sur l’appareil.
 
 ## Panne ou interruption
 
@@ -46,7 +50,11 @@ Si une autre table occupe le relais, le client espace ses essais. Il peut patien
 
 L’hôte suspend l’horloge si le relais est inaccessible ou refuse durablement une génération. Les deux écrans proposent **Try again** et **Leave table**. Le premier bouton relance l’opération interrompue, y compris si c’est l’invité qui le touche. Les fiches déjà prêtes restent disponibles. La reprise du réseau et celle du modèle sont indépendantes. Le jeu attend le retour des deux avant de reprendre le chrono. Quitter ferme la participation du joueur.
 
-Le journal indique `Speed Eating paused for` suivi de l’opération et du code d’erreur. Le [service Mater-IA](../Services/mater/README.md) et le connecteur public doivent tous deux accepter la version du protocole utilisée par les clients. La table Photon s’appelle désormais `SpeedEating.v3` pour séparer les versions incompatibles.
+Le journal indique `Speed Eating paused for` suivi de l’opération et du code d’erreur. Le [service Mater-IA](https://github.com/NoeINGLEBERT/CannibalCafe/blob/test-AI/Services/mater/README.md) et le connecteur public doivent tous deux accepter la version du protocole utilisée par les clients. La table Photon `SpeedEating.v4` sépare les clients qui connaissent la nouvelle transition et l’identité de l’adversaire en fin de partie. Le protocole du relais reste inchangé.
+
+## Préparer des exemples de référence
+
+Le [cahier modifiable](CannibalCafe-Atelier-fiches.docx) propose deux tables couvrant les douze styles principaux du catalogue. Complète chaque amorce en anglais, puis explique le choix de voix, la question que la fiche doit inspirer et l’incohérence qui trahirait le rôle. Garde le document vierge dans le dépôt et travaille sur une copie. Les joueurs et le relais ne chargent pas ces pages. Les exemples annotés serviront à évaluer une prochaine révision.
 
 ## Vérifier cette version
 

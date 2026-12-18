@@ -18,7 +18,7 @@ LINK = OUT / "Noestein-lien.txt"
 WINDOWS_FILES = {"CannibalCafe.exe", "CannibalCafe.Google.json.example", "UnityPlayer.dll", "UnityCrashHandler64.exe"}
 WINDOWS_DIRS = {"D3D12", "MonoBleedingEdge", "CannibalCafe_Data"}
 MATERIAL = ("rapport-noestein.md", "speed-eating.md", "speed-eating-ia.md", "google-noestein.md",
-            "CannibalCafe.Google.json.example")
+            "CannibalCafe.Google.json.example", "CannibalCafe-Atelier-fiches.docx")
 
 
 def ensure(ok, message):
@@ -81,12 +81,18 @@ def build(version, revision, gallery):
             "Sur l’autre appareil, ouvre Menu et rejoins la table de ton partenaire.\n"
             "Ouvre Profile pour régler Music et Effects séparément.\n\n"
             "Les changements et les points à tester sont dans docs/rapport-noestein.md.\n"
+            "Pour écrire et annoter les douze rôles, fais une copie de docs/CannibalCafe-Atelier-fiches.docx.\n"
         )
         if gallery:
             intro += "Ouvre Fiches.html dans un navigateur pour comparer les tirages sans connexion.\n"
         intro += "Les empreintes SHA-256 du kit sont dans SHA256.txt.\n"
         entries = {"Android/CannibalCafe.apk": APK}
         entries.update({"docs/" + name: ROOT / "docs" / name for name in MATERIAL})
+        # Package only the clean worksheet tracked with the report. An edited
+        # copy with private playtest notes must not silently replace it.
+        worksheet = "docs/CannibalCafe-Atelier-fiches.docx"
+        ensure(entries[worksheet].read_bytes() == subprocess.check_output(
+            ["git", "show", "HEAD:" + worksheet], cwd=ROOT), "Utilise la fiche vierge du dépôt")
         if gallery:
             entries["Fiches.html"] = attachment
         # A re-run for the same source must not overwrite an already shared, different archive.

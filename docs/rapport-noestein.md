@@ -1,53 +1,41 @@
-# Cannibal Café · Essai du 17 décembre 2026
+# Cannibal Café · Essai du 18 décembre 2026
 
-**Version 0.1.1 · Branche `test-AI` · Windows x64 et Android ARM64**
+**Version 0.1.2 · Branche `test-AI` · Windows x64 et Android ARM64**
 
-[Client `58f1fda`](https://github.com/NoeINGLEBERT/CannibalCafe/commit/58f1fda7715133556c1c910ed949c843b3832a3c) · [Relais `7f40436`](https://github.com/NoeINGLEBERT/CannibalCafe/commit/7f4043654eca1749bfb625fab7e82547a253b190)
+[Client `a7de7e3`](https://github.com/NoeINGLEBERT/CannibalCafe/commit/a7de7e3403a882f7a7f7ed1a68e4741c285b81b6) · [Relais Mater-IA inchangé](https://github.com/NoeINGLEBERT/CannibalCafe/commit/7f4043654eca1749bfb625fab7e82547a253b190)
 
-Installe la même version sur les deux appareils. Sur Windows, extrais le dossier complet avant de lancer `CannibalCafe.exe`. Sur Android, installe `CannibalCafe.apk`. Utilise deux comptes différents et la connexion par e-mail. Pour les deux versions, les salons Photon de Speed Eating restent en Europe.
+**Installe la 0.1.2 des deux côtés.** Les salons de la 0.1.1 sont séparés. Extrais le dossier complet sur Windows ou installe l’APK sur Android. Connecte-toi par e-mail avec deux comptes distincts. Un joueur crée une table dans **Host**, l’autre la rejoint dans **Menu**.
 
-## Ce qui change pour ta partie
+## Ce qui change à table
 
-| Moment | À essayer |
+| Moment | Ce que tu peux essayer |
 | --- | --- |
-| Ouverture | Le logo apparaît sur fond noir. Le morceau original accompagne les changements d’écran sans repartir du début. |
-| Profile | Fais glisser **Music** et **Effects** séparément. **Sound** coupe le son général et conserve le mix. Les volumes restent enregistrés sur cet appareil. |
-| Réservation | Observe le poids du rôle et son indice privé **Your voice**. Dans **Read More**, cherche une particularité d’écriture et un détail sur lequel ton interlocuteur pourrait te questionner. |
-| Rencontre | Tu as 30 secondes pour lire la fiche, puis **1 min 30** pour discuter. Les cinq rencontres d’une manche prennent dix minutes. Le premier choix de commande arrive après deux manches. |
-| Addition | Fais glisser la couverture vers la gauche. Le poids de chaque personne commandée apparaît à droite de son nom. La flèche devient utilisable environ 0,6 seconde après le geste, immédiatement avec les animations réduites. |
+| Préparation | Le bruit du liquide suit le remplissage du verre. Quand il est plein, le verre s’incline au tintement puis se stabilise. Essaie **Effects** dans **Profile** pour régler le son, et **Reduced motion** pour désactiver le balancement. |
+| Rencontre | Le portrait et le nom restent à l’écran 2,6 secondes. Les 90 secondes de discussion commencent ensuite. Sur dix rencontres, tu gagnes 4 min 34 par rapport aux présentations de 30 secondes. |
+| Conversation | Commence un message, ouvre ton rôle avec ton portrait en bas à droite, puis reviens avec **Back to chat**. Le brouillon reste en place. Le portrait du haut ouvre la fiche de l’autre. Le chrono continue pendant la lecture. |
+| Envoi | La flèche apparaît dans le champ dès qu’il contient du texte ou un émoji. Des espaces seuls la laissent masquée. **Entrée** envoie toujours le message sous Windows. |
+| Résultat | Après l’addition, ton portrait et celui de l’autre joueur encadrent le cœur-viande de **Orders**. Le texte indique qui a commandé qui. Si chacun commande l’autre, vous partagez le repas. Le solde en kilos peut différer même à égalité. |
 
-## Les fiches donnent des indices
+## Est-ce que le rythme trahit encore l’IA ?
 
-Les questions et les bases de sujets correspondent aux fichiers d’origine de Noestein. Chaque table propose six passions différentes et 18 intitulés distincts. Trois rôles reçoivent une opinion et les trois autres un joker. Une question peut te donner une piste sur le métier, le tempérament ou la manière d’écrire. Pour **Two truths and a lie**, la personne qui incarne le rôle voit le numéro du mensonge. Son interlocuteur doit le deviner.
+Chaque personnage garde sa vitesse de base. La lecture, les hésitations et la longueur du texte modifient le délai de chaque réponse. Les points peuvent s’interrompre puis reprendre. Mater-IA génère toutes les répliques, y compris les secondes bulles. Si le service reste indisponible, la partie propose **Try again** ou **Leave table**.
 
-**Looking for** garde les deux sens de la base. L’attirance et la préférence culinaire inspirent la même réponse. Mater-IA écrit cette partie séparément pour éviter que le vocabulaire du menu se retrouve dans toutes les anecdotes.
+1. Quand les points apparaissent, envoie une précision. Une réponse déjà presque finie peut croiser ton message. Regarde si le personnage revient ensuite sur ta précision.
+2. Envoie deux questions très rapprochées. Observe s’il laisse une pause, se ravise ou répond en deux temps. À la deuxième manche, reviens sur un détail de votre premier échange.
+3. Si un échange sonne faux, relève les deux dernières bulles, le temps restant et ce que tu attendais. Cela aidera à distinguer un problème de rythme d’une incohérence du personnage.
 
-Le relais vérifie les répétitions récentes. L’hôte contrôle aussi les 18 réponses du dîner en ignorant les majuscules, les espaces et la ponctuation. En cas de doublon, il redemande uniquement la fiche concernée. Les textes viennent du modèle. En cas de panne persistante, **Try again** reprend la génération et **Leave table** permet de partir. Les conversations entre joueurs restent sur Photon.
+## Douze fiches à écrire ensemble
 
-## La viande fait les comptes
+Fais une copie du [cahier de fiches modifiable](CannibalCafe-Atelier-fiches.docx). Chaque rôle reprend des contraintes et des questions du jeu. Rédige ses trois réponses en anglais, puis annote tes choix en français. Quel détail donne envie de poser une question ? Quelle tournure permet de reconnaître la personne ? Qu’est-ce qui éveillerait les soupçons ?
 
-**Meat** remplace **Dates**. Chaque rôle a un poids fictif de 50 à 100 kg, tiré indépendamment du portrait. Tu gagnes le poids des personnes que tu commandes. Si tu es mangé, tu perds le poids du rôle que tu jouais. Si vous commandez la même personne, chacun reçoit ses kilos et l’addition ne l’affiche qu’une fois.
-
-Si tu commandes 68 kg et que ton personnage de 82 kg est mangé, tu termines à **−14 kg** pour ce dîner. Le profil enregistre le solde une seule fois à la fin de la partie, séparément par compte sur l’appareil. Les anciens rendez-vous ne donnent aucun kilo. Le score n’influence ni les rencontres ni la victoire.
-
-## Comparer les trois tirages
-
-Ouvre **Fiches.html** dans le kit. Les six personnages gardent leur métier, leur personnalité et leurs sujets. Les réponses et les conversations ont été générées à nouveau à chaque tirage. Tu peux agrandir la capture, lire le texte ou passer aux conversations. Les bulles claires répètent volontairement la même question pour isoler l’effet du modèle.
-
-Essaie **Larry** pour le style et le double sens. Il utilise des émoticônes au clavier, s’intéresse à la pêche et cherche du sucré-salé avec une pointe d’humour sec. Dans **Conversations**, regarde s’il revient au carnet rouge d’Howard à la deuxième rencontre. **John** est un bon contre-exemple à examiner. La consigne d’écrire sans ponctuation est visible, certaines phrases deviennent difficiles à lire.
-
-## Points à surveiller pendant le playtest
-
-1. Sur la première fiche, choisis un détail précis. Demande à ton interlocuteur de développer, puis compare le fond et la façon d’écrire avec sa carte. Une formulation différente peut cacher une idée déjà rencontrée.
-2. À la manche suivante, vérifie si le même personnage se souvient de ce que tu lui as dit. Essaie aussi de lui demander ce qu’un autre convive lui a réellement confié.
-3. Compare les additions et les deux profils. Une double élimination doit compter à la fois ta commande et la perte de ton propre poids.
+Pour **Looking for**, garde le double sens entre attirance et préférence culinaire. Un joker peut révéler le métier, le tempérament ou une habitude d’écriture. Le cahier servira à préparer la prochaine révision des fiches. Le jeu ne lit pas tes annotations. Les lieux de rencontre restent à essayer plus tard.
 
 ## Vérifications et limites
 
-Sur le relais de validation, 60 fiches ont donné 180 réponses distinctes. La médiane était de 1,61 seconde par fiche. Les trois essais du client sur le relais public donnent 54 réponses distinctes et 12 conversations avec retrouvailles. Ce décompte ignore la casse, les espaces et la ponctuation. Des idées proches peuvent se répéter quand le même sujet est imposé.
+Une partie de diagnostic a réuni Windows et un émulateur Android 15 sur Photon, avec Mater-IA et deux identités de test. Sur dix rencontres, les introductions ont duré de 2,51 à 2,62 secondes côté Android. L’IA a envoyé 36 bulles, dont cinq en deuxième message. Elle a interrompu sa frappe quatorze fois. Le temps médian de rédaction allait de 3,7 secondes pour 25 caractères ou moins à 11,7 secondes à partir de 50 caractères. Ces mesures décrivent une partie. Le naturel des échanges reste à apprécier en jouant.
 
-Les essais sont restés silencieux. Le lecteur a franchi la fin du morceau et repris au début, sans s’arrêter. Le mix par défaut est à 40 % pour la musique et 90 % pour les effets. L’équilibre à l’oreille reste à juger pendant le playtest.
+Après deux déconnexions et une panne du modèle simulées, la partie a repris et les deux profils ont enregistré le bon solde (+51 et −51 kg). Des essais séparés ont couvert les trois fins, les brouillons et les messages croisés. Tous les essais sont restés silencieux. Le niveau du versement par rapport au tintement et à la musique reste à juger à l’oreille.
 
-Les deux versions sont destinées au playtest. L’APK utilise la signature locale de test, le client Windows est non signé. Pour Google, le studio doit encore renseigner les identifiants publics et les connexions OpenID. Le bouton reste masqué en attendant. Le test de deux téléphones physiques avec de vrais comptes reste utile. Le style et le double sens sont à juger à la lecture.
+La mise à jour de la 0.1.1 vers la 0.1.2 a réussi sur l’émulateur. L’APK porte la signature de test habituelle. Le client Windows est non signé. Un essai sur téléphone physique reste utile. Google reste masqué en attendant la configuration du studio.
 
-[Guide de jeu](speed-eating.md) · [Fiches et mémoire](speed-eating-ia.md) · [Configuration Google](google-noestein.md) · [Archive du 16 décembre](https://github.com/NoeINGLEBERT/CannibalCafe/blob/045b6cfdbca7feaaede10377c9a997dce4017333/docs/rapport-noestein.md)
+[Guide de jeu](speed-eating.md) · [Fiches et mémoire](speed-eating-ia.md) · [Configuration Google](google-noestein.md) · [Essai précédent](https://github.com/NoeINGLEBERT/CannibalCafe/blob/277f15ff9227b2d5872b4bbcf7e43eb9b4bec348/docs/rapport-noestein.md)
