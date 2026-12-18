@@ -144,8 +144,7 @@ namespace CannibalCafe.SpeedEating
                 if (visible) FrameBanner(page);
             }
             bool cream = panels[0].gameObject.activeSelf || panels[1].gameObject.activeSelf ||
-                         (chat.gameObject.activeInHierarchy && !reveal.gameObject.activeSelf) ||
-                         victory.gameObject.activeInHierarchy;
+                         (chat.gameObject.activeInHierarchy && !reveal.gameObject.activeSelf);
             paper.color = loading && loading.gameObject.activeInHierarchy ? Color.black :
                 cream ? DinnerUI.Cream : DinnerUI.Ink;
         }
@@ -181,7 +180,7 @@ namespace CannibalCafe.SpeedEating
             var bleed = new Vector2(width - 780, 2 * height);
             reveal.sizeDelta = bleed;
             if (joinShade) joinShade.sizeDelta = bleed;
-            victory.sizeDelta = new Vector2(Mathf.Min(width, 1050) - 780, 0);
+            victory.sizeDelta = new Vector2(width - 780, 0);
             victoryClip.padding = new Vector4(0, 0, 0, -height);
             foreach (Transform panel in panels[2])
             {

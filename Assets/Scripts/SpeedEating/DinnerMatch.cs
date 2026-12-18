@@ -17,7 +17,8 @@ namespace CannibalCafe.SpeedEating
     public sealed class DinnerMatch
     {
         public const int Population = 6;
-        public const int RevealSeconds = 30;
+        // Presentation and conversation have separate deadlines on the host clock.
+        public const int IntroductionMs = 2600;
         public const int ChatSeconds = 90;
         public const int Skip = -1;
         private const int Pending = -2;
@@ -88,7 +89,7 @@ namespace CannibalCafe.SpeedEating
             cycleIndex = 0;
             schedule = DinnerSchedule.Build(Humans.Concat(alive.Except(Humans)).ToArray(), preferences, random);
             Array.Clear(preferences, 0, preferences.Length);
-            Enter(Stage.Reveal, unchecked(now + RevealSeconds * 1000));
+            Enter(Stage.Reveal, unchecked(now + IntroductionMs));
         }
 
         public bool Tick(int now)
@@ -98,7 +99,7 @@ namespace CannibalCafe.SpeedEating
             if (Phase == Stage.Reveal)
                 Enter(Stage.Chat, unchecked(now + ChatSeconds * 1000));
             else if (++cycleIndex < schedule.Length)
-                Enter(Stage.Reveal, unchecked(now + RevealSeconds * 1000));
+                Enter(Stage.Reveal, unchecked(now + IntroductionMs));
             else
                 Enter(Stage.Order);
             return true;

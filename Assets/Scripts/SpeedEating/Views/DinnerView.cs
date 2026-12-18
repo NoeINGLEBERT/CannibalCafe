@@ -23,10 +23,12 @@ namespace CannibalCafe.SpeedEating
         Button back, consent;
         Image[] slots;
         Sprite goBack, locked, dot, player, confirmed;
-        Material wine;
         Transform visible;
-        float progress, target;
-        bool playedClink;
+        CafeGlass glass;
+        DinnerPresentation presentation;
+        DatingProfile reservation;
+        string roleHint;
+        bool waitingForGlass;
 
         public void Initialize(Transform canvas, GameObject sent, GameObject received,
             GameObject contact, GameObject checkRound, AudioClip clink, Sprite locked, Sprite liked, Sprite disliked)
@@ -38,18 +40,12 @@ namespace CannibalCafe.SpeedEating
             orders = root.Find("OrderPanel");
             check = root.Find("CheckPanel");
             victory = root.Find("VictoryPanel");
-            // The authored title card has a fixed height. Match its paper below
-            // the card too, including the space added by an extra-tall display.
-            victory.GetComponent<Image>().color = Cream;
+            presentation = new DinnerPresentation(canvas, chat, victory);
 
             // The original decorative images sit in front of several controls.
             foreach (Transform panel in new[] { lobby, chat, orders, check })
                 At<Image>(panel, "BackgroundGradient").raycastTarget = false;
-            At<Image>(lobby, "Glass").raycastTarget = false;
-            Image fill = At<Image>(lobby, "GlassFill");
-            fill.raycastTarget = false;
-            wine = new Material(fill.material);
-            fill.material = wine;
+            glass = CafeGlass.Create(lobby);
 
             this.locked = locked;
             back = At<Button>(lobby, "BackButton");
@@ -67,7 +63,7 @@ namespace CannibalCafe.SpeedEating
             Emoji = new DinnerEmoji();
             profile = new DinnerProfile(root.Find("SpeedEatingVillagerPanel"), Emoji);
             conversation = chat.Find("Messages").gameObject.AddComponent<DinnerChat>();
-            conversation.Initialize(this, profile, sent, received, liked, disliked);
+            conversation.Initialize(this, profile, presentation, sent, received, liked, disliked);
             orderList = new DinnerOrders(orders, contact, locked, index => Order?.Invoke(index));
             receipt = check.gameObject.AddComponent<DinnerCheck>();
             receipt.Initialize(checkRound, () => Continue?.Invoke());
@@ -99,8 +95,7 @@ namespace CannibalCafe.SpeedEating
             CafeMotion.Turn(panel == check ? -1 : 1, panel == check ? Cue.Paper : Cue.Page);
             if (panel == lobby)
             {
-                CafeMotion.Rise(lobby.Find("Glass"), .06f, 0, .85f, .45f);
-                CafeMotion.Rise(lobby.Find("GlassFill"), .06f, 0, .85f, .45f);
+                CafeMotion.Rise(glass.transform, .06f, 0, .85f, .45f);
                 CafeMotion.Rise(consent.transform, .15f);
             }
             if (panel == orders) CafeMotion.Rise(orders.Find("SkipButton"), .2f);
@@ -109,15 +104,16 @@ namespace CannibalCafe.SpeedEating
         public void Hide()
         {
             Show(null);
-            progress = target = 0;
-            wine.SetFloat("_Fill", 0);
-            playedClink = false;
+            waitingForGlass = false;
+            reservation = null;
+            roleHint = null;
+            glass.ResetLevel();
         }
 
         public void Lobby(int completed, bool[] ready, int localSeat, DatingProfile mine, string voice = null)
         {
             Show(lobby);
-            target = Mathf.Clamp01((float)completed / DinnerMatch.Population);
+            glass.Level(completed);
             for (int i = 0; i < slots.Length; ++i)
             {
                 bool joined = i < ready.Length;
@@ -145,32 +141,38 @@ namespace CannibalCafe.SpeedEating
                 : (agreedHere ? "Withdraw" : "Consent");
             Label(consent.transform, "ButtonText", text).color = agreedHere ? Ink : Red;
 
-            if (reserved) profile.Show(mine, voice);
-            else profile.Hide();
+            // The final card often arrives after both players already consented.
+            // Keep the glass on screen for its toast before presenting the role.
+            reservation = mine;
+            roleHint = voice;
+            waitingForGlass = reserved && !glass.Settled;
+            if (waitingForGlass) consent.gameObject.SetActive(false);
+            else
+            {
+                consent.gameObject.SetActive(true);
+                if (reserved) profile.Show(mine, voice);
+                else profile.Hide();
+            }
         }
 
         void Update()
         {
-            if (!lobby || !lobby.gameObject.activeInHierarchy || progress == target) return;
-            progress = Mathf.MoveTowards(progress, target, Time.unscaledDeltaTime);
-            wine.SetFloat("_Fill", progress);
-            if (progress >= 1 && !playedClink)
-            {
-                playedClink = true;
-                CafeMotion.Sound(Cue.Clink);
-            }
+            if (!waitingForGlass || visible != lobby || !glass.Settled) return;
+            waitingForGlass = false;
+            consent.gameObject.SetActive(true);
+            CafeMotion.Rise(consent.transform, .08f);
+            profile.Show(reservation, roleHint);
         }
 
         void OnDestroy()
         {
             Emoji?.Dispose();
-            if (wine) Destroy(wine);
         }
 
-        public void Conversation(DatingProfile partner, bool reveal)
+        internal void Conversation(DatingProfile partner, DatingProfile mine, string voice, bool reveal)
         {
             Show(chat);
-            conversation.Display(partner, reveal);
+            conversation.Display(partner, mine, voice, reveal);
         }
 
         public void Timer(float secondsLeft, bool reveal) => conversation.Timer(secondsLeft, reveal);
@@ -198,15 +200,11 @@ namespace CannibalCafe.SpeedEating
             receipt.Display(profiles, receipts);
         }
 
-        public void Victory(DatingProfile winner)
+        internal void Victory(DatingProfile mine, DatingProfile partner, int winner)
         {
+            if (visible == victory) return;
             Show(victory);
-            Portrait(victory, winner);
-            Label(victory, "Panel/Title", winner == null ? "No one survived!" : winner.FullName + " has won!");
-            CafeMotion.Sound(Cue.Finale);
-            CafeMotion.Rise(victory.Find("Portrait"), .05f, -95, .86f, .62f);
-            CafeMotion.Rise(victory.Find("Panel"), .22f, -60, .98f, .52f);
-            CafeMotion.Rise(victory.Find("SkipButton"), .42f, -30, .94f, .36f);
+            presentation.Finish(mine, partner, winner);
         }
     }
 }

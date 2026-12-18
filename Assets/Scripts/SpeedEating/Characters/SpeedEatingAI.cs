@@ -1,7 +1,6 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Linq;
 using UnityEngine;
 using static CannibalCafe.SpeedEating.DatingCatalog;
@@ -16,6 +15,7 @@ namespace CannibalCafe.SpeedEating
     {
         readonly OpenRouterChat relay;
         readonly DatingCharacter[] cast;
+        readonly ConversationRhythm[] rhythms;
         readonly int[] openingSequence = new int[DinnerMatch.Population];
         int liveRequests, retry, requests, heldBy;
         bool simulating;
@@ -34,6 +34,8 @@ namespace CannibalCafe.SpeedEating
             try
             {
                 cast = Resources.Load<DatingCatalog>("DatingCatalog").CreateTable();
+                var dice = new System.Random();
+                rhythms = cast.Select(person => new ConversationRhythm(person.Primary, dice)).ToArray();
                 for (int i = 0; i < cast.Length; i++) openingSequence[i] = UnityEngine.Random.Range(0, 4);
             }
             catch (Exception e) when (e is NullReferenceException or ArgumentException or
@@ -268,21 +270,6 @@ namespace CannibalCafe.SpeedEating
             }).ToArray();
         }
 
-        // Adapted from Jones & Bergen for 90 s rounds. Reading and the variable pause
-        // stay separate from the faster mobile typing cadence.
-        public static float TypingSeconds(string reply, string previousMessage)
-        {
-            int typed = new StringInfo(reply ?? "").LengthInTextElements;
-            int read = new StringInfo(previousMessage ?? "").LengthInTextElements;
-            float delay = .7f + typed * Mathf.Clamp(.128f + .025f * Normal(), .085f, .185f)
-                                + Mathf.Min(1.75f, read * .021f);
-            // Gamma(2.5, scale .25) equals one eighth of a chi-square with five degrees of freedom.
-            for (int i = 0; i < 5; i++)
-            {
-                float sample = Normal();
-                delay += sample * sample * .125f;
-            }
-            return Mathf.Clamp(delay, 1.55f, 8.6f);
-        }
+        internal ConversationRhythm Rhythm(int speaker) => rhythms[speaker];
     }
 }

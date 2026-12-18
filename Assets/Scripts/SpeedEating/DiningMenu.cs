@@ -61,6 +61,11 @@ namespace CannibalCafe.SpeedEating
             grid = menu.Find("SpeedEatingMenu/Scroll View/Viewport/Content");
             template = grid.Find("SpeedEatingJoinButton").gameObject;
             template.SetActive(false);
+            // Both the list and the invitation use this tile. The first possible
+            // elimination is after two full rounds with all six characters.
+            const int dates = 2 * (DinnerMatch.Population - 1);
+            const int minutes = dates * (DinnerMatch.ChatSeconds * 1000 + DinnerMatch.IntroductionMs) / 60000;
+            template.transform.Find("Time").GetComponent<TMP_Text>().text = $"{minutes}min+";
             // Some text boxes extend into the next grid row. Only the tile should receive taps.
             foreach (var graphic in template.GetComponentsInChildren<Graphic>(true))
                 graphic.raycastTarget = graphic.gameObject == template;

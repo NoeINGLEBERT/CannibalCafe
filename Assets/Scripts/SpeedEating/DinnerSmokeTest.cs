@@ -115,8 +115,8 @@ namespace CannibalCafe.SpeedEating
             forms.Show(create ? AccountView.Page.Create : AccountView.Page.Login);
             while (!chat) yield return null;
             forms.Hide();
-            var person = Resources.Load<DatingCatalog>("DatingCatalog").CreateTable()[0];
-            view.Conversation(person.Profile, false);
+            var people = Resources.Load<DatingCatalog>("DatingCatalog").CreateTable();
+            view.Conversation(people[0].Profile, people[1].Profile, TextingVoice.Cue(people[1]), false);
             view.Send = s => { view.Message(s, true); return true; };
             CheckEmojiDraft(transform.Find("SpeedEatingPanel/ChatPanel/MessageInput").GetComponent<TMP_InputField>());
             view.Message("Café? 😊 💜 🥐 🌹 🤔 👋🏾 👩‍🍳 ☕️ ❤️ 😊️", false);
@@ -190,12 +190,20 @@ namespace CannibalCafe.SpeedEating
             camera.targetTexture = null;
             RenderTexture.ReleaseTemporary(target);
             if (name == "splash") Require(image.GetPixel(2, 2).maxColorComponent < .01f, "black splash");
-            if (name == "victory" || name == "create" || name == "welcome")
+            if (name == "create" || name == "welcome")
             {
                 var bottom = image.GetPixel(image.width / 2, 1);
                 var cream = DinnerUI.Cream;
                 Require(Mathf.Abs(bottom.r - cream.r) < .01f && Mathf.Abs(bottom.g - cream.g) < .01f &&
                         Mathf.Abs(bottom.b - cream.b) < .01f, name + " paper must reach the bottom edge");
+            }
+            if (name == "victory" || name == "defeat" || name == "draw")
+            {
+                var edge = image.GetPixel(1, 1);
+                var center = image.GetPixel(image.width / 2, 1);
+                Require(center.r > .08f && center.g < .08f && center.b > .1f &&
+                    Mathf.Abs(edge.r - center.r) < .02f && Mathf.Abs(edge.b - center.b) < .02f,
+                    "wine gradient must reach both bottom corners");
             }
             if (name == "profile")
             {
@@ -369,6 +377,8 @@ namespace CannibalCafe.SpeedEating
             Click("MainMenuPanel/MenuTabPanel/SearchChoicePanel/SpeedEatingChoiceButton");
             menu.Rooms(new Dictionary<string, string> { ["test"] = "Example" });
             yield return new WaitForSecondsRealtime(.52f);
+            var tile = transform.Find("MainMenuPanel/MenuTabPanel/SpeedEatingMenu/Scroll View/Viewport/Content/SpeedEatingJoinButton(Clone)");
+            Require(tile.Find("Time").GetComponent<TMP_Text>().text == "15min+", "revised duration on room card");
             Capture("browse");
             yield return null;
             Click("MainMenuPanel/MenuTabPanel/SpeedEatingMenu/Scroll View/Viewport/Content/SpeedEatingJoinButton(Clone)");
@@ -487,6 +497,17 @@ namespace CannibalCafe.SpeedEating
             table.UpdatePlayers(2);
             for (int i = 0; i < 80 && local.completed != 6; i++) yield return null;
             Require(local.completed == 6, "profiles");
+            var glass = transform.Find("SpeedEatingPanel/LobbyPanel/Goblet");
+            yield return new WaitForSecondsRealtime(.88f);
+            Capture("pour");
+            var liquid = glass.Find("GlassFill").GetComponent<Image>().material;
+            Require(liquid.GetFloat("_Fill") > .05f && liquid.GetFloat("_Fill") < 1, "intermediate pour");
+            while (liquid.GetFloat("_Fill") < 1) yield return null;
+            yield return new WaitForSecondsRealtime(.19f);
+            Capture("toast");
+            Require(CafeMotion.Reduced == (Quaternion.Angle(Quaternion.identity, glass.localRotation) < .1f), "toast motion");
+            yield return new WaitForSecondsRealtime(.53f);
+            Require(Quaternion.Angle(Quaternion.identity, glass.localRotation) < .1f, "settled glass");
             bool retried = false, exited = false;
             var outage = new DinnerConnection(transform, () => exited = true, () => retried = true);
             outage.ShowModel(ModelState.Unavailable);
@@ -510,6 +531,12 @@ namespace CannibalCafe.SpeedEating
                 local.voice != guest.voice && !JsonUtility.ToJson(local).Contains(guest.voice), "own role cue only");
             me = local.profile;
             int orderedKg = local.roster[guest.profile].meatKg;
+            var cast = local.roster;
+            var role = local.voice;
+            int opponentId = guest.profile;
+            bool draw = Environment.GetCommandLineArgs().Contains("-cafeDraw");
+            bool lose = Environment.GetCommandLineArgs().Contains("-cafeLoss");
+            int net = (lose ? 0 : orderedKg) - (draw || lose ? cast[me].meatKg : 0);
             Require(transform.Find(game + "SpeedEatingVillagerPanel/Anchor/Weight/WeightText")
                 .GetComponent<TMP_Text>().text == $"{local.roster[me].meatKg} kg", "weight on role");
             yield return new WaitForSecondsRealtime(.65f);
@@ -533,7 +560,18 @@ namespace CannibalCafe.SpeedEating
                     Require(string.IsNullOrEmpty(local.voice) && string.IsNullOrEmpty(guest.voice), "no private cue on a date");
                     client.Tick(now);
                     yield return null;
-                    now += 30000;
+                    Require(local.deadline - now == DinnerMatch.IntroductionMs && local.opponent == -1, "short private introduction");
+                    if (i == 0)
+                    {
+                        now += 1150;
+                        client.Tick(now);
+                        yield return new WaitForSecondsRealtime(.65f);
+                        Require(!transform.Find(game + "SpeedEatingVillagerPanel").gameObject.activeSelf &&
+                            transform.Find(game + "ChatPanel/RevealPanel/Introduction/Name").GetComponent<TMP_Text>().text ==
+                            cast[local.profile].FullName, "introduction without the full card");
+                        Capture("introduction");
+                    }
+                    now = local.deadline;
                     table.Tick();
                     client.Tick(now);
                     Require(local.phase == Stage.Chat, "chat");
@@ -554,7 +592,27 @@ namespace CannibalCafe.SpeedEating
                         Require(!transform.Find(game + "ChatPanel/RevealPanel").gameObject.activeSelf, "Escape closes profile");
                     }
                     var editor = transform.Find(game + "ChatPanel/MessageInput").GetComponent<TMP_InputField>();
+                    var send = transform.Find(game + "ChatPanel/SendButton");
+                    Require(!send.gameObject.activeSelf, "no send icon when empty");
+                    editor.text = "   ";
+                    Require(!send.gameObject.activeSelf, "no send icon for whitespace");
                     editor.text = "Hello there!";
+                    Require(send.gameObject.activeSelf, "show send on text");
+                    yield return null; // Register the newly visible graphic with the canvas raycaster.
+                    if (round == 0 && i == 0)
+                    {
+                        yield return new WaitForSecondsRealtime(.33f);
+                        Capture("compose");
+                        Click(game + "ChatPanel/MyProfileButton");
+                        yield return new WaitForSecondsRealtime(.55f);
+                        var card = transform.Find(game + "SpeedEatingVillagerPanel/Anchor");
+                        Require(card.Find("NamePanel/NameText").GetComponent<TMP_Text>().text == cast[me].FullName + "," &&
+                            card.Find("OccupationText").GetComponent<TMP_Text>().text.Contains(role), "own role and voice");
+                        Capture("own");
+                        yield return Hit(Key.Escape);
+                        yield return new WaitForSecondsRealtime(.43f);
+                        Require(editor.text == "Hello there!" && send.gameObject.activeSelf, "return with draft");
+                    }
                     if (guest.profile == me)
                     {
                         var dispatch = view.Send;
@@ -568,6 +626,7 @@ namespace CannibalCafe.SpeedEating
                         Require(editor.isFocused && editor.text == "", "Enter sends and refocuses chat");
                     }
                     else Click(game + "ChatPanel/SendButton");
+                    Require(!send.gameObject.activeSelf, "hide sent arrow");
                     if (guest.profile == me)
                     {
                         var messages = transform.Find(game + "ChatPanel/Messages/Viewport/Content");
@@ -582,8 +641,9 @@ namespace CannibalCafe.SpeedEating
                         yield return new WaitForSecondsRealtime(.27f);
                         Capture("emoji");
                         transform.Find(game + "ChatPanel/EmojiTray").GetChild(0).GetComponent<Button>().onClick.Invoke();
-                        Require(input.text == "😊", "emoji in message");
+                        Require(input.text == "😊" && send.gameObject.activeSelf, "emoji in message");
                         CheckEmojiDraft(input);
+                        yield return null;
                         input.text = "I was thinking about the menu 😀 " + string.Concat(Enumerable.Repeat("Something sweet? ", 7));
                         Click(game + "ChatPanel/SendButton");
                         Require(messages.childCount == 3 && ((RectTransform)messages.GetChild(2)).rect.height > 155,
@@ -647,7 +707,7 @@ namespace CannibalCafe.SpeedEating
                 yield return new WaitForSecondsRealtime(.45f);
                 Capture("popup");
                 yield return null;
-                if (round == 0)
+                if (round == 0 || lose)
                 {
                     yield return Hit(Key.Escape);
                     Require(!transform.Find(game + "OrderPanel/OrderPopUp").gameObject.activeInHierarchy, "Escape cancels order");
@@ -661,7 +721,7 @@ namespace CannibalCafe.SpeedEating
                 Require(local.phase == Stage.Order && local.waiting && !guest.waiting &&
                     transform.Find(game + "CheckPanel/WaitingText").gameObject.activeInHierarchy,
                     "resume after placing an order");
-                table.Handle(other, guest.version, Intent.Order, -1, null);
+                table.Handle(other, guest.version, Intent.Order, round == 1 && (draw || lose) ? me : DinnerMatch.Skip, null);
                 Require(local.phase == Stage.Check, "receipt");
                 yield return new WaitForSecondsRealtime(1.05f);
                 var check = transform.Find(game + "CheckPanel").GetComponent<DinnerCheck>();
@@ -671,8 +731,12 @@ namespace CannibalCafe.SpeedEating
                 Require(transform.Find(game + "CheckPanel/ContinueButton").GetComponent<Button>().IsInteractable() &&
                     transform.Find(game + "CheckPanel/ContinueButton").gameObject.activeInHierarchy, "prompt continue");
                 if (round == 1)
-                    Require(check.GetComponentsInChildren<TMP_Text>().Single(label => label.name == "WeightText")
-                        .text == $"{orderedKg} kg", "ordered kg");
+                {
+                    var weights = check.GetComponentsInChildren<TMP_Text>().Where(label => label.name == "WeightText")
+                        .Select(label => label.text).ToList();
+                    Require(weights.Count == (draw ? 2 : 1) && (lose || weights.Contains($"{orderedKg} kg")) &&
+                            (!(draw || lose) || weights.Contains($"{cast[me].meatKg} kg")), "ordered kg");
+                }
                 Capture("check");
                 yield return null;
                 Click(game + "CheckPanel/ContinueButton");
@@ -683,10 +747,21 @@ namespace CannibalCafe.SpeedEating
                     "resume after confirming the check");
                 table.Handle(other, guest.version, Intent.Continue, 0, null);
             }
-            Require(local.phase == Stage.Victory && guest.profile == me, "victory");
-            Require(local.meatDelta == orderedKg && guest.meatDelta == -orderedKg, "private credit and debt");
+            int winner = draw ? -1 : lose ? opponentId : me;
+            Require(local.phase == Stage.Victory && local.profile == winner && guest.profile == winner, "outcome");
+            Require(local.meatDelta == net && guest.meatDelta == -net, "private credit and debt");
             yield return new WaitForSecondsRealtime(.95f);
-            Capture("victory");
+            const string match = game + "VictoryPanel/";
+            var body = transform.Find(match + "Receipt/Message").GetComponent<TMP_Text>();
+            string expected = draw ? "passionate meal with " + cast[opponentId].FullName :
+                lose ? "selected as the main course" : "Your order for " + cast[opponentId].FullName;
+            Require(local.opponent == opponentId && guest.opponent == me &&
+                transform.Find(match + "YourName").GetComponent<TMP_Text>().text == cast[me].FullName &&
+                transform.Find(match + "DateName").GetComponent<TMP_Text>().text == cast[opponentId].FullName &&
+                body.text.Contains(expected) && !body.isTextOverflowing, "two-person match");
+            string outcome = draw ? "draw" : lose ? "defeat" : "victory";
+            Capture(outcome);
+            Debug.Log($"DINNER MATCH PASSED {outcome} net={net}");
             table.Resync();
             yield return null;
             Click(game + "VictoryPanel/SkipButton");
@@ -699,8 +774,9 @@ namespace CannibalCafe.SpeedEating
             yield return new WaitForSecondsRealtime(.6f);
             const string stats = personal + "Dinner history/";
             Require(transform.Find(stats + "Dinners").GetComponent<TMP_Text>().text == "1" &&
-                    transform.Find(stats + "Meat").GetComponent<TMP_Text>().text == $"{orderedKg} kg" &&
-                    transform.Find(stats + "Wins").GetComponent<TMP_Text>().text == "1", "one completed dinner on resync");
+                    transform.Find(stats + "Meat").GetComponent<TMP_Text>().text == $"{net} kg" &&
+                    transform.Find(stats + "Wins").GetComponent<TMP_Text>().text == (draw || lose ? "0" : "1"),
+                "one completed dinner on resync");
             Capture("history");
             Click("MainMenuPanel/TabsPanel/MenuTabButton");
             Require(transform.Find(modes + "SpeedEatingMenu").gameObject.activeInHierarchy, "menu selection survives game");

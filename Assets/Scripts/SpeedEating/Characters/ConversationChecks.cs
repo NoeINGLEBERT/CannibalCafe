@@ -76,7 +76,46 @@ namespace CannibalCafe.SpeedEating
             Require(Count(60, 0, Line(1, "First"), Line(1, "Second"), ask) == 1, "no back-to-back doubles");
             var random = new Random(109);
             var delays = Enumerable.Range(0, 200).Select(i => ConversationRhythm.WaitBeforeOpening(random)).ToArray();
-            Require(delays.Min() >= 3300 && delays.Max() <= 6850 && delays.Max() - delays.Min() > 2700, "hesitation");
+            Require(delays.Min() >= 3600 && delays.Max() <= 7250 && delays.Max() - delays.Min() > 3000, "hesitation");
+            CheckTyping(random);
+        }
+
+        static void CheckTyping(Random random)
+        {
+            var brief = new List<int>();
+            var longText = new List<int>();
+            int breaks = 0, concurrent = 0, crosses = 0;
+            for (int i = 0; i < 500; ++i)
+            {
+                var pace = new ConversationRhythm(i % 2 == 0 ? "Overly formal" : "Overuse abreviations", random);
+                var shortReply = pace.Compose("1234567890", false);
+                var lengthy = pace.Compose(new string('x', 90), false);
+                brief.Add(shortReply.Duration);
+                longText.Add(lengthy.Duration);
+                Require(shortReply.Duration >= 1050 && lengthy.Duration > shortReply.Duration * 2 &&
+                    lengthy.Duration > 10500, "no long answer in a few seconds");
+                var cutoff = pace.OverlapWindow();
+                Require(!lengthy.CanCross(500, cutoff), "discard unfinished thought");
+                if (lengthy.CanCross(lengthy.Duration - 700, cutoff)) ++crosses;
+                if (pace.WaitForWriter() == 0) ++concurrent;
+                if (lengthy.PauseMs == 0) continue;
+                ++breaks;
+                Require(lengthy.Writing(lengthy.PauseAt - 1) && !lengthy.Writing(lengthy.PauseAt) &&
+                    lengthy.Writing(lengthy.PauseAt + lengthy.PauseMs) && !lengthy.Writing(lengthy.Duration),
+                    "dots pause and resume");
+            }
+            Require(breaks > 120 && breaks < 490 && concurrent > 70 && concurrent < 470 &&
+                crosses > 70 && crosses < 470, "distinct timing behaviours");
+            Require(brief.Distinct().Count() > 190 && longText.Distinct().Count() > 190, "variable timing");
+            var log = new List<AiChatMessage> { Line(0, "a"), Line(0, "b"), Line(1, "c") };
+            var context = ConversationRhythm.DraftContext(log, 1);
+            Require(context[1] == log[2] && context[2] == log[1] &&
+                log[1].text == "b" && log[2].text == "c", "reply to crossed line, preserve real order");
+            var emoji = new ConversationRhythm("Lowercase only", new Random(9));
+            var plain = new ConversationRhythm("Lowercase only", new Random(9));
+            Require(emoji.Compose("😊😊😊😊😊😊😊😊😊", false).Duration ==
+                plain.Compose("abcdefghi", false).Duration, "UTF-16 pairs are not two keystrokes");
+            UnityEngine.Debug.Log($"Café typing, 500 samples. 10 chars {brief.Average():F0} ms, 90 chars {longText.Average():F0} ms, pauses {breaks}, overlap {crosses}.");
         }
 
         static AiChatMessage Line(int id, string text) => new() { senderIndex = id, text = text };

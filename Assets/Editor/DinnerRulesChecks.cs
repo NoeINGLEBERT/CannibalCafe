@@ -62,8 +62,9 @@ namespace CannibalCafe.SpeedEating
             {
                 for (int i = 0; i < count; i++)
                 {
-                    Require(match.Phase == Stage.Reveal && !match.Tick(unchecked(now + 29999)));
-                    now = unchecked(now + 30000);
+                    Require(DinnerMatch.IntroductionMs == 2600 && match.Phase == Stage.Reveal);
+                    Require(!match.Tick(unchecked(now + DinnerMatch.IntroductionMs - 1)));
+                    now = unchecked(now + DinnerMatch.IntroductionMs);
                     Require(match.Tick(now) && match.Phase == Stage.Chat);
                     match.Vote(0, 1);
                     match.Vote(1, -1);

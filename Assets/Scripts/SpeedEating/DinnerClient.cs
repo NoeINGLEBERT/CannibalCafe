@@ -12,6 +12,7 @@ namespace CannibalCafe.SpeedEating
         private bool submitted, recorded;
         private readonly Action<int, bool> completed;
         private int assigned = -1;
+        private string voice;
         public Stage Phase => state?.phase ?? Stage.Lobby;
         public ModelState Model => state?.model ?? ModelState.Ready;
         public int Version => state?.version ?? 0;
@@ -66,6 +67,7 @@ namespace CannibalCafe.SpeedEating
             submitted = false;
             roster = null;
             assigned = -1;
+            voice = null;
             recorded = false;
             view.Hide();
         }
@@ -97,6 +99,7 @@ namespace CannibalCafe.SpeedEating
             if (update.vote < -1 || update.vote > 1 || update.recent?.Length > 24 ||
                 update.recent?.Any(n => n == null || string.IsNullOrWhiteSpace(n.text) || n.text.Length > 280) == true)
                 return false;
+            if (update.phase != Stage.Victory && update.opponent != -1) return false;
             switch (update.phase)
             {
                 case Stage.Lobby:
@@ -107,7 +110,7 @@ namespace CannibalCafe.SpeedEating
                     break;
                 case Stage.Reveal:
                 case Stage.Chat:
-                    if (!hasProfiles || !ValidId(update.profile)) return false;
+                    if (!hasProfiles || !ValidId(assigned) || !ValidId(update.profile) || update.profile == assigned) return false;
                     break;
                 case Stage.Order:
                     if (!hasProfiles || update.choices == null || !update.choices.All(ValidId) ||
@@ -120,7 +123,8 @@ namespace CannibalCafe.SpeedEating
                 case Stage.Victory:
                     if (update.meatDelta < -DatingProfile.MaxKg ||
                         update.meatDelta > (DinnerMatch.Population - 1) * DatingProfile.MaxKg) return false;
-                    if (!hasProfiles || (update.profile != -1 && !ValidId(update.profile))) return false;
+                    if (!hasProfiles || !ValidId(assigned) || !ValidId(update.opponent) || assigned == update.opponent ||
+                        (update.profile != -1 && update.profile != assigned && update.profile != update.opponent)) return false;
                     break;
                 default: return false;
             }
@@ -134,7 +138,11 @@ namespace CannibalCafe.SpeedEating
             if (!update.sync && state != null && update.version == state.version &&
                 Phase != Stage.Lobby && Phase != Stage.Reservation) return;
             // A resume snapshot may repeat the result. Settle the dinner just once.
-            if (update.phase == Stage.Reservation) assigned = update.profile;
+            if (update.phase == Stage.Reservation)
+            {
+                assigned = update.profile;
+                voice = update.voice;
+            }
             if (update.phase == Stage.Victory && !recorded && assigned >= 0)
             {
                 recorded = true;
@@ -144,8 +152,7 @@ namespace CannibalCafe.SpeedEating
             submitted = state.waiting;
             if (Phase == Stage.Reservation || state.sync) roster = state.roster;
             DatingProfile profile = null;
-            if (Phase == Stage.Reservation || Phase == Stage.Chat || Phase == Stage.Reveal ||
-                (Phase == Stage.Victory && state.profile != -1)) profile = roster[state.profile];
+            if (Phase == Stage.Reservation || Phase == Stage.Chat || Phase == Stage.Reveal) profile = roster[state.profile];
             switch (Phase)
             {
                 case Stage.Lobby:
@@ -154,7 +161,7 @@ namespace CannibalCafe.SpeedEating
                     break;
                 case Stage.Reveal:
                 case Stage.Chat:
-                    view.Conversation(profile, Phase == Stage.Reveal);
+                    view.Conversation(profile, roster[assigned], voice, Phase == Stage.Reveal);
                     if (Phase == Stage.Chat && state.sync) view.Restore(state.recent, state.vote);
                     if (state.model != ModelState.Ready)
                         view.Timer(Mathf.Max(0, state.remaining / 1000f), Phase == Stage.Reveal);
@@ -168,7 +175,7 @@ namespace CannibalCafe.SpeedEating
                     else view.Check(roster, state.receipts ?? Array.Empty<Receipt>());
                     break;
                 case Stage.Victory:
-                    view.Victory(profile);
+                    view.Victory(roster[assigned], roster[state.opponent], state.profile);
                     break;
             }
         }

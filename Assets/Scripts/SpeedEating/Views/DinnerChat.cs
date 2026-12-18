@@ -13,6 +13,8 @@ namespace CannibalCafe.SpeedEating
     {
         DinnerView view;
         DinnerProfile profile;
+        DinnerPresentation presentation;
+        TMP_Text backHint;
         RectTransform panel;
         ScrollRect scroll;
         TMP_InputField input;
@@ -22,12 +24,13 @@ namespace CannibalCafe.SpeedEating
         bool signaling;
         int lastSecond;
         GameObject sent, received;
-        Button like, dislike, open, close, send;
+        Button like, dislike, open, close, send, self;
         Sprite heart, broken, liked, disliked;
         Slider chatTime, revealTime;
         Image chatFill, revealFill;
         CanvasGroup cover;
-        DatingProfile partner;
+        DatingProfile partner, own;
+        string hint;
         int vote;
         bool reading, closing, dragging, follow;
         float resumeAt;
@@ -35,11 +38,12 @@ namespace CannibalCafe.SpeedEating
         float androidHeight, refreshAt;
 #endif
 
-        internal void Initialize(DinnerView view, DinnerProfile profile, GameObject sent, GameObject received,
-            Sprite liked, Sprite disliked)
+        internal void Initialize(DinnerView view, DinnerProfile profile, DinnerPresentation presentation,
+            GameObject sent, GameObject received, Sprite liked, Sprite disliked)
         {
             this.view = view;
             this.profile = profile;
+            this.presentation = presentation;
             this.sent = sent;
             this.received = received;
             this.liked = liked;
@@ -50,6 +54,7 @@ namespace CannibalCafe.SpeedEating
             scroll = GetComponent<ScrollRect>();
             chatTime = At<Slider>(panel, "TimeSlider");
             revealTime = At<Slider>(panel, "RevealPanel/TimeSlider");
+            ((RectTransform)revealTime.transform).sizeDelta = new Vector2(700, 54);
             chatFill = chatTime.fillRect.GetComponent<Image>();
             revealFill = revealTime.fillRect.GetComponent<Image>();
             like = At<Button>(panel, "LikePanel/LikeButton");
@@ -66,7 +71,9 @@ namespace CannibalCafe.SpeedEating
             close.transition = Selectable.Transition.None;
             close.onClick.AddListener(Close);
             open = At<Button>(panel, "ProfileButton");
-            open.onClick.AddListener(Open);
+            open.onClick.AddListener(() => Open(false));
+            backHint = Text(cover.transform, "BackHint", "Back to chat", At<TMP_Text>(open.transform, "NameText").font,
+                49, Cream, 0, -654, 400, 79);
 
             input = At<TMP_InputField>(panel, "MessageInput");
             input.contentType = TMP_InputField.ContentType.Standard;
@@ -89,8 +96,7 @@ namespace CannibalCafe.SpeedEating
             input.onDeselect.AddListener(_ => StopTyping());
             reactions = new DinnerReactions(input);
             view.Emoji.Bind(input.textComponent);
-            send = At<Button>(panel, "SendButton");
-            send.onClick.AddListener(Submit);
+            SetupComposer();
             typingRow = (RectTransform)Instantiate(received, panel).transform;
             typingRow.name = "Typing";
             typingRow.gameObject.SetActive(false);
@@ -101,8 +107,47 @@ namespace CannibalCafe.SpeedEating
             dots.raycastTarget = false;
         }
 
+        void SetupComposer()
+        {
+            // Keep the send hit target outside TMP's event hierarchy, over the
+            // trailing end of the bubble. This prevents a tap reopening the IME.
+            send = At<Button>(panel, "SendButton");
+            var rect = (RectTransform)send.transform;
+            var avatar = CafeMotion.Paper(panel, "MyProfileButton", Red);
+            avatar.anchorMin = avatar.anchorMax = rect.anchorMin;
+            avatar.anchoredPosition = rect.anchoredPosition;
+            avatar.sizeDelta = Vector2.one * 108;
+            var rim = avatar.GetComponent<Image>();
+            rim.sprite = input.image.sprite;
+            rim.type = Image.Type.Sliced;
+            rim.pixelsPerUnitMultiplier = 256f / 54;
+            rim.raycastTarget = true;
+            PortraitCopy(open.transform, avatar, 98);
+            self = avatar.gameObject.AddComponent<Button>();
+            self.targetGraphic = rim;
+            self.onClick.AddListener(() => Open(true));
+            rect.sizeDelta = Vector2.one * 82;
+            rect.anchoredPosition = new Vector2(194, 140);
+            ((RectTransform)rect.Find("Icon")).sizeDelta = Vector2.one * 61;
+            send.onClick.AddListener(Submit);
+            send.gameObject.SetActive(false);
+            cover.transform.SetAsLastSibling();
+        }
+
+        void UpdateComposer()
+        {
+            bool writing = !reading && !cover.gameObject.activeSelf;
+            bool available = writing && !string.IsNullOrWhiteSpace(input.text);
+            bool appear = available && !send.gameObject.activeSelf;
+            send.interactable = available;
+            send.gameObject.SetActive(available);
+            reactions.Enable(writing, available);
+            if (appear) CafeMotion.Pop(send.transform, .64f);
+        }
+
         void Changed(string value)
         {
+            UpdateComposer();
             if (string.IsNullOrWhiteSpace(value)) { StopTyping(); return; }
             if (!input.interactable || !isActiveAndEnabled || reading) return;
             endTypingAt = Time.unscaledTime + 2.2f;
@@ -136,15 +181,19 @@ namespace CannibalCafe.SpeedEating
             follow = true;
         }
 
-        internal void Display(DatingProfile character, bool reveal)
+        internal void Display(DatingProfile character, DatingProfile mine, string voice, bool reveal)
         {
+            // A service or network resume can repeat this screen. Keep the open
+            // profile, keyboard and unsent text intact for the same date.
+            bool next = partner == null || partner.index != character.index;
+            if (!next && reading == reveal) return;
             StopAllCoroutines();
             closing = false;
-            bool next = reveal || partner == null || partner.index != character.index;
             partner = character;
+            own = mine;
+            hint = voice;
             reading = reveal;
-            Timer(reveal ? DinnerMatch.RevealSeconds : DinnerMatch.ChatSeconds, reveal);
-            if (next)
+            if (reveal || next)
             {
                 signaling = false;
                 Indicate(false);
@@ -153,28 +202,47 @@ namespace CannibalCafe.SpeedEating
                 scroll.StopMovement();
                 dragging = follow = false;
                 resumeAt = 0;
+                input.DeactivateInputField();
+                panel.offsetMin = Vector2.zero;
                 input.SetTextWithoutNotify("");
                 Portrait(open.transform, partner, thumbnail: true);
+                Portrait(self.transform, own, thumbnail: true);
                 Label(open.transform, "NameText", partner.name + "\n" + partner.surname);
                 vote = 0;
-                UpdateButtons();
             }
 
-            if (reading) Open();
-            else if (!next && cover.gameObject.activeSelf) Close();
-            else Uncover();
+            if (reveal)
+            {
+                profile.Hide();
+                cover.gameObject.SetActive(true);
+                cover.alpha = 1;
+                close.interactable = false;
+                revealTime.gameObject.SetActive(false);
+                backHint.gameObject.SetActive(false);
+                presentation.Introduce(partner);
+                UpdateButtons();
+            }
+            else
+            {
+                presentation.HideInvitation();
+                Uncover();
+            }
+            Timer(reveal ? DinnerMatch.IntroductionMs * .001f : DinnerMatch.ChatSeconds, reveal);
         }
 
-        void Open()
+        void Open(bool ownCard)
         {
-            if (closing || partner == null) return;
-            if (!reading) CafeMotion.Sound(Cue.Paper);
+            if (reading || closing || partner == null || cover.gameObject.activeSelf) return;
+            CafeMotion.Sound(Cue.Paper);
+            StopTyping();
             input.DeactivateInputField();
             panel.offsetMin = Vector2.zero;
             cover.gameObject.SetActive(true);
             cover.alpha = 1;
-            close.interactable = !reading;
-            profile.Show(partner);
+            close.interactable = true;
+            revealTime.gameObject.SetActive(true);
+            backHint.gameObject.SetActive(true);
+            profile.Show(ownCard ? own : partner, ownCard ? hint : null);
             UpdateButtons();
         }
 
@@ -204,7 +272,7 @@ namespace CannibalCafe.SpeedEating
             UpdateButtons();
             CafeMotion.Rise(open.transform, 0, 22, .97f);
             CafeMotion.Rise(input.transform, 0, -22, .98f);
-            CafeMotion.Pop(send.transform);
+            CafeMotion.Pop(self.transform, .9f);
         }
 
         void Select(int value)
@@ -225,17 +293,24 @@ namespace CannibalCafe.SpeedEating
             dislike.interactable = writing && vote <= 0;
             like.gameObject.SetActive(vote >= 0);
             dislike.gameObject.SetActive(vote <= 0);
-            input.interactable = send.interactable = open.interactable = writing;
-            reactions.Enable(writing);
+            input.interactable = self.interactable = open.interactable = writing;
+            UpdateComposer();
         }
 
         internal void Timer(float secondsLeft, bool reveal)
         {
-            float remaining = Mathf.Clamp01(secondsLeft / (reveal ? DinnerMatch.RevealSeconds : DinnerMatch.ChatSeconds));
+            if (reveal)
+            {
+                presentation.Advance(secondsLeft);
+                // Only fade the last moment of the invitation. The composer
+                // becomes interactive immediately on the host's chat signal.
+                cover.alpha = CafeMotion.Reduced ? 1 : Mathf.SmoothStep(0, 1, secondsLeft / .29f);
+                return;
+            }
+            float remaining = Mathf.Clamp01(secondsLeft / DinnerMatch.ChatSeconds);
             revealTime.SetValueWithoutNotify(remaining);
             // The profile overlay is dark. Keep its slider legible even at the start of a chat.
             revealFill.color = Red;
-            if (reveal) return;
             chatTime.SetValueWithoutNotify(remaining);
             Color tint = Color.Lerp(new Color32(144, 1, 34, 255), Ink, remaining);
             int whole = Mathf.CeilToInt(secondsLeft);
@@ -259,7 +334,11 @@ namespace CannibalCafe.SpeedEating
             reactions.Close();
             // The service notice or a network pause can arrive between typing
             // and Submit. Keep the draft if this client can't dispatch yet.
-            if (view.Send?.Invoke(message) == true) input.SetTextWithoutNotify("");
+            if (view.Send?.Invoke(message) == true)
+            {
+                input.SetTextWithoutNotify("");
+                UpdateComposer();
+            }
         }
 
         internal void Back()

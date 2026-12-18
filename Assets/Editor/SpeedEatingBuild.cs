@@ -34,7 +34,7 @@ namespace CannibalCafe.SpeedEating
             {
                 PlayerSettings.SplashScreen.show = false;
                 PlayerSettings.SplashScreen.backgroundColor = Color.black;
-                if (version == "0.1") PlayerSettings.bundleVersion = "0.1.1";
+                if (version == "0.1" || version == "0.1.1") PlayerSettings.bundleVersion = "0.1.2";
                 var art = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Sprites/CannibalCafeIcon.png");
                 PlayerSettings.SetIcons(NamedBuildTarget.Unknown, new[] { art }, IconKind.Any);
                 if (!mobile)
@@ -47,7 +47,7 @@ namespace CannibalCafe.SpeedEating
 #if UNITY_ANDROID
                 if (mobile)
                 {
-                    if (versionCode == 1) PlayerSettings.Android.bundleVersionCode = 2;
+                    if (versionCode < 3) PlayerSettings.Android.bundleVersionCode = 3;
                     const string root = "Assets/Sprites/App Icon/CannibalCafeIcon";
                     var front = AssetDatabase.LoadAssetAtPath<Texture2D>(root + "Foreground.png");
                     var back = AssetDatabase.LoadAssetAtPath<Texture2D>(root + "Background.png");
@@ -81,6 +81,9 @@ namespace CannibalCafe.SpeedEating
             AccountFlowChecks.Run();
             CharacterChecks.Run();
             DinnerRulesChecks.Run();
+            var pour = Resources.Load<AudioClip>("Cafe/Pour");
+            if (!pour || pour.channels != 2 || pour.frequency != 44100 || Mathf.Abs(pour.length - 2.4f) > .005f)
+                throw new BuildFailedException("Expected the complete stereo glass pour.");
             var music = Resources.Load<AudioClip>("CafeScore");
             if (!music || music.channels != 2 || music.frequency != 48000 || Mathf.Abs(music.length - 136.17023f) > .005f)
                 throw new BuildFailedException("Expected the complete stereo master for the café loop.");

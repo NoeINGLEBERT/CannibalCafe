@@ -101,7 +101,14 @@ namespace CannibalCafe.SpeedEating
                 yield return null;
             }
             Debug.Log("DINNER PROBE reservation");
-            view.Ready();
+            var consent = canvas.Find("SpeedEatingPanel/LobbyPanel/ReadyButton").GetComponent<Button>();
+            while (!consent.isActiveAndEnabled)
+            {
+                if (Time.realtimeSinceStartup > stop + 110) throw new Exception("Glass did not settle");
+                yield return null;
+            }
+            yield return new WaitForSecondsRealtime(.65f);
+            consent.onClick.Invoke();
             var panelRoot = canvas.Find("SpeedEatingPanel/ChatPanel");
             var input = panelRoot.Find("MessageInput").GetComponent<TMP_InputField>();
             var send = panelRoot.Find("SendButton").GetComponent<Button>();

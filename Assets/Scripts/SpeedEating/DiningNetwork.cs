@@ -14,7 +14,7 @@ namespace CannibalCafe.SpeedEating
     {
         private const byte Command = 41, Snapshot = 42, Line = 43, Composing = 44, Presence = 45, ResumeCheck = 46;
         private const int GraceSeconds = 120;
-        private const string HostKey = "dinnerHost", ModeKey = "mode", Mode = "SpeedEating.v3";
+        private const string HostKey = "dinnerHost", ModeKey = "mode", Mode = "SpeedEating.v4";
         private readonly Dictionary<string, string> rooms = new();
         private DiningMenu menu;
         private DinnerClient client;

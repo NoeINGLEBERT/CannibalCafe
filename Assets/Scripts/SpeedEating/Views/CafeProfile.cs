@@ -249,31 +249,5 @@ namespace CannibalCafe.SpeedEating
 
         static void Rule(Transform parent, int x, int y, int w, int h, Color color) =>
             Place(CafeMotion.Paper(parent, "Rule", color), x, y, w, h);
-
-        static TMP_Text Text(Transform parent, string name, string value, TMP_FontAsset font, int size,
-            Color color, float x, float y, float width, float height)
-        {
-            var text = new GameObject(name, typeof(RectTransform), typeof(TextMeshProUGUI)).GetComponent<TMP_Text>();
-            text.transform.SetParent(parent, false);
-            Place(text.rectTransform, x, y, width, height);
-            text.raycastTarget = text.richText = text.parseCtrlCharacters = false;
-            text.font = font;
-            text.fontSize = text.fontSizeMax = size;
-            text.fontSizeMin = Mathf.Min(23, size);
-            text.enableAutoSizing = true;
-            text.textWrappingMode = TextWrappingModes.NoWrap;
-            text.overflowMode = TextOverflowModes.Ellipsis;
-            text.alignment = TextAlignmentOptions.Center;
-            text.color = color;
-            text.text = value;
-            return text;
-        }
-
-        static void Place(RectTransform rect, float x, float y, float width, float height)
-        {
-            rect.anchorMin = rect.anchorMax = rect.pivot = Vector2.one * .5f;
-            rect.anchoredPosition = new Vector2(x, y);
-            rect.sizeDelta = new Vector2(width, height);
-        }
     }
 }

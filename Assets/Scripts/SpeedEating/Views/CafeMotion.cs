@@ -114,7 +114,7 @@ namespace CannibalCafe.SpeedEating
             if (player.played.TryGetValue(cue, out float last) &&
                 now - last < (cue == Cue.Key ? .16f : cue == Cue.Tap ? .06f : .095f)) return;
             player.played[cue] = now;
-            player.source.PlayOneShot(clip, gain * (cue == Cue.Clink ? .33f : .82f));
+            player.source.PlayOneShot(clip, gain * (cue == Cue.Clink ? 1f : .82f));
         }
 
         internal static void ToggleSound()
@@ -127,6 +127,9 @@ namespace CannibalCafe.SpeedEating
             if (Muted) instance.source.Stop();
             else Sound(Cue.Confirm);
         }
+
+        internal static float EffectGain => !instance || Muted || instance.paused || AudioListener.pause
+            ? 0f : Gain(Effects);
 
         static float Gain(int percent) => percent * percent * .0001f;
 

@@ -25,7 +25,7 @@ namespace CannibalCafe.SpeedEating
         public bool cooldown;
         public int[] choices;
         public DatingProfile[] roster;
-        public int profile = -1;
+        public int profile = -1, opponent = -1;
         public int meatDelta;
         public string voice;
         public Receipt[] receipts;
@@ -63,6 +63,8 @@ namespace CannibalCafe.SpeedEating
 #if CANNIBALCAFE_TEST_PLAYER
         internal int GuestProfile => match.Humans[1];
         internal bool Rehearse { get; set; }
+        internal Action<AiChatMessage[]> TestContext;
+        internal Action<int, int, ConversationRhythm.DraftTime> TestTiming;
         internal bool WithModel => live[0] != null;
         internal Func<string, int, string[]> TestTransport { set => ai.TestTransport = value; }
 #endif
@@ -197,14 +199,14 @@ namespace CannibalCafe.SpeedEating
             }
 
             PublishState(false);
-            // Run background exchanges during the profile reveal, leaving both model
-            // slots available for the two phones as soon as the chat opens.
+            // A match between two non-player characters can outlast the short
+            // introduction. Keep it valid through this date, without delaying chat.
             if (Phase == Stage.Reveal)
             {
                 int version = match.Version;
                 foreach (var pair in match.Cycle.Background)
                     runner.StartCoroutine(ai.Simulate(pair.a, pair.b, memory.ToArray(), Remember,
-                        () => match.Version == version));
+                        () => match.Version == version || (match.Version == version + 1 && Phase == Stage.Chat)));
             }
             if (Phase != Stage.Chat) return;
             for (int i = 0; i < seats; i++)
@@ -259,6 +261,8 @@ namespace CannibalCafe.SpeedEating
                         break;
                     case Stage.Victory:
                         update.profile = match.Winner;
+                        // Never disclose the other human's role until both receipts are closed.
+                        update.opponent = match.Humans[1 - i];
                         update.meatDelta = match.MeatDelta(i);
                         break;
                 }
@@ -294,32 +298,48 @@ namespace CannibalCafe.SpeedEating
         {
             typing[seat] = true;
             AiConversation chat = live[seat];
-            bool Active() => match.Version == version && unchecked(match.Deadline - time()) > 0;
+            var rhythm = ai.Rhythm(chat.b);
+#if CANNIBALCAFE_TEST_PLAYER
+            if (Rehearse) rhythm = new ConversationRhythm("Lowercase only", new Random(239));
+#endif
+            int Left() => unchecked(match.Deadline - time());
+            bool Active() => match.Version == version && Left() > 0;
+            bool signaled = false;
+            void Signal(bool value)
+            {
+                if (value || signaled) indicate?.Invoke(seat, version, value);
+                signaled = value;
+            }
             try
             {
                 while (Active())
                 {
                     int count = chat.messages.Count;
                     bool opening = count == 0;
+                    bool crossed = !opening && chat.messages[count - 1].senderIndex == chat.b;
+                    var history = ConversationRhythm.DraftContext(chat.messages, chat.b);
                     int started = time();
-                    int quiet = opening ? ConversationRhythm.WaitBeforeOpening(random) : random.Next(430, 890);
-                    // Give a player the floor. A new burst replaces the draft
-                    // immediately, even during the initial silent hesitation.
-                    while (Active() && chat.messages.Count == count &&
-                           (paused || unchecked(time() - started) < quiet || Writing(seat)))
+                    int quiet = rhythm.Read(history, chat.a);
+                    int patience = rhythm.WaitForWriter();
+                    // Briefly group a burst of messages. Continuous keystrokes
+                    // alone never hold the other participant indefinitely.
+                    while (Active() && chat.messages.Count == count)
+                    {
+                        int elapsed = unchecked(time() - started);
+                        if (!paused && elapsed >= quiet && (elapsed >= quiet + patience || !Writing(seat))) break;
                         yield return null;
-                    if (!Active() || unchecked(match.Deadline - time()) < 1000) yield break;
+                    }
+                    if (!Active() || Left() < 1500) yield break;
                     if (chat.messages.Count != count) continue;
 
-                    var history = chat.messages.ToArray();
                     string[] answers = null;
-                    int requested = time();
                     double chance = random.NextDouble();
 #if CANNIBALCAFE_TEST_PLAYER
                     if (Rehearse) chance = 0;
+                    if (seat == 0) TestContext?.Invoke(history);
 #endif
                     yield return ai.Draft(chat.b, chat.a, history, memory.ToArray(), lines => answers = lines,
-                        unchecked(match.Deadline - time()) / 1000f, chance,
+                        Left() / 1000f, crossed ? 1 : chance,
                         () => Active() && count == chat.messages.Count);
                     while (paused && Active()) yield return null;
                     if (!Active()) yield break;
@@ -328,60 +348,89 @@ namespace CannibalCafe.SpeedEating
 
                     for (int part = 0; part < answers.Length; ++part)
                     {
+                        bool followUp = part != 0;
+                        if (followUp && Writing(seat)) yield break;
                         string answer = answers[part];
-                        int left = unchecked(match.Deadline - time());
-                        if (string.IsNullOrWhiteSpace(answer) || left < (part == 0 ? 830 : 2800)) yield break;
-                        if (part != 0 && Writing(seat)) yield break;
-                        string previous = part == 0 ? history.LastOrDefault()?.text ?? "" : "";
-                        int read = part != 0 ? random.Next(390, 820) : opening ? random.Next(170, 500)
-                            : random.Next(210, 510) + Math.Min(previous.Length * 17, 1480);
-                        int typed = (int)(1000 * SpeedEatingAI.TypingSeconds(answer, previous));
-                        int lag = part == 0 ? unchecked(time() - requested) : 0;
-                        int compose = Math.Max(opening ? 1950 : 880, Math.Min(opening ? 5650 : 7300,
-                            typed - Math.Min(1200, lag) - Math.Min(read, 1000)));
-                        // A follow-up is the end of the thought already being
-                        // typed. Avoid another full reading/thinking delay.
-                        if (part > 0) compose = Math.Min(3150, Math.Max(880, (int)(typed * .49f)));
-                        int duration = Math.Min(left - 100, read + compose);
-                        int pulse = Math.Min(read, duration - 640);
-                        int begin = time();
-                        bool signaled = false;
-                        while (Active() && chat.messages.Count == count)
+                        if (string.IsNullOrWhiteSpace(answer)) yield break;
+                        var timing = rhythm.Compose(answer, followUp);
+                        int gap = followUp ? random.Next(365, 1190) : 0;
+                        // Never accelerate a long message into the last second.
+                        if (Left() <= gap + timing.Duration) yield break;
+                        int window = rhythm.OverlapWindow();
+#if CANNIBALCAFE_TEST_PLAYER
+                        if (Rehearse) window = 2300;
+                        if (seat == 0) TestTiming?.Invoke(Left(), gap, timing);
+#endif
+                        if (opening || followUp || crossed) window = 0;
+                        int reconsider = rhythm.WaitForWriter();
+                        int begin = time(), pulse = 0, held = 0;
+                        bool finished = false;
+                        while (Active())
                         {
                             if (paused) { yield return null; continue; }
-                            if (Writing(seat) && (opening || part > 0)) break;
-                            int elapsed = unchecked(time() - begin);
-                            if (elapsed >= duration) break;
-                            if (elapsed >= pulse)
+                            int elapsed = unchecked(time() - begin) - gap;
+                            // A finished thought can be sent while another message
+                            // is arriving. Abort an early draft or a stale follow-up.
+                            int extra = chat.messages.Count - count;
+                            if (extra > 0 && (extra != 1 || !timing.CanCross(
+                                Math.Min(elapsed, timing.Duration - 1), window))) break;
+                            if (elapsed >= timing.Duration) { finished = true; break; }
+                            if (followUp && Writing(seat)) break;
+                            if (reconsider > 0 && !followUp && extra == 0 && elapsed >= 0 &&
+                                timing.Duration - elapsed > 1200 && Writing(seat))
                             {
-                                indicate?.Invoke(seat, version, true);
-                                signaled = true;
-                                pulse = elapsed + 1650;
+                                held = reconsider;
+                                reconsider = 0;
+                            }
+                            if (held > 0)
+                            {
+                                // Dots disappear while rereading. Move the start
+                                // forward by the time actually spent waiting.
+                                Signal(false);
+                                int start = time();
+                                while (Active() && chat.messages.Count == count &&
+                                       (paused || unchecked(time() - start) < held)) yield return null;
+                                begin = unchecked(begin + time() - start);
+                                held = 0;
+                                if (chat.messages.Count != count) break;
+                                continue;
+                            }
+                            if (!timing.Writing(elapsed)) Signal(false);
+                            else if (!signaled || elapsed >= pulse)
+                            {
+                                Signal(true);
+                                pulse = elapsed + 1550;
                             }
                             yield return null;
                         }
                         if (!Active()) yield break;
-                        if (signaled) indicate?.Invoke(seat, version, false);
-                        if (chat.messages.Count != count) break;
-                        if (Writing(seat) && (opening || part > 0)) yield break;
+                        Signal(false);
+                        if (!finished) break;
 
-                        // Only delivered bubbles belong in memory and resync.
+                        // Memory and resync use actual delivery order, including
+                        // the human's message just before a crossed response.
                         chat.messages.Add(new AiChatMessage { senderIndex = chat.b, text = answer });
                         count++;
 #if CANNIBALCAFE_TEST_PLAYER
-                        // Only aggregate timing and known test markers. Don't log a player's text.
                         bool recalled = answer.IndexOf(seat == 0 ? "notebook" : "Hazel", StringComparison.OrdinalIgnoreCase) >= 0;
-                        int elapsedMs = DinnerMatch.ChatSeconds * 1000 - unchecked(match.Deadline - time());
-                        Debug.Log($"DINNER PROBE AI seat={seat} partner={chat.b} opener={opening} ms={elapsedMs} part={part + 1} recall={recalled}");
+                        int elapsedMs = DinnerMatch.ChatSeconds * 1000 - Left();
+                        Debug.Log($"DINNER PROBE AI seat={seat} partner={chat.b} opener={opening} ms={elapsedMs} part={part + 1} recall={recalled} keys={answer.Length} compose={timing.Duration} break={timing.PauseMs} crossed={chat.messages.Count != count}");
 #endif
                         Line(seat, answer, false);
+                        if (chat.messages.Count != count) break;
                     }
+                    // A crossed message is still owed a response. On the next
+                    // iteration present it to the model as the outstanding turn.
                     if (chat.messages.Count == count) yield break;
                 }
             }
             finally
             {
-                if (match.Version == version) typing[seat] = false;
+                if (match.Version == version)
+                {
+                    Signal(false);
+                    typing[seat] = false;
+                }
             }
         }
 

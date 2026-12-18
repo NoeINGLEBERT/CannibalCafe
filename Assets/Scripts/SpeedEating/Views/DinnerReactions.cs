@@ -11,12 +11,14 @@ namespace CannibalCafe.SpeedEating
         readonly TMP_InputField input;
         readonly RectTransform tray;
         readonly Button toggle;
+        readonly Vector2 inset;
         int caret;
 
         internal DinnerReactions(TMP_InputField input)
         {
             this.input = input;
-            input.textViewport.offsetMax -= Vector2.right * 82;
+            inset = input.textViewport.offsetMax - Vector2.right * 82;
+            input.textViewport.offsetMax = inset;
             // Keep the picker outside the TMP parent so a tap cannot reopen the native keyboard.
             var parent = input.transform.parent;
             var button = CafeMotion.Paper(parent, "EmojiButton", Color.clear);
@@ -97,9 +99,17 @@ namespace CannibalCafe.SpeedEating
             input.GetComponentInParent<CafeNavigation>().Focus(input);
         }
 
-        internal void Enable(bool writing)
+        internal void Enable(bool writing, bool sending)
         {
             toggle.gameObject.SetActive(writing);
+            var position = new Vector2(sending ? 103 : 192, 140);
+            var rect = (RectTransform)toggle.transform;
+            if (rect.anchoredPosition != position)
+            {
+                rect.anchoredPosition = position;
+                input.textViewport.offsetMax = inset - Vector2.right * (sending ? 89 : 0);
+                input.ForceLabelUpdate();
+            }
             if (!writing) Close();
         }
 
