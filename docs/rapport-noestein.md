@@ -1,12 +1,18 @@
 # Cannibal Café · Essai du 18 décembre 2026
 
-**Version 0.1.2 · Branche `test-AI` · Windows x64 et Android ARM64**
+**Version 0.1.3 · Branche `test-AI` · Windows x64 et Android ARM64**
 
-[Client `a7de7e3`](https://github.com/NoeINGLEBERT/CannibalCafe/commit/a7de7e3403a882f7a7f7ed1a68e4741c285b81b6) · [Relais Mater-IA inchangé](https://github.com/NoeINGLEBERT/CannibalCafe/commit/7f4043654eca1749bfb625fab7e82547a253b190)
+[Client `e1b17e8`](https://github.com/NoeINGLEBERT/CannibalCafe/commit/e1b17e817ffd74e8f6a5bf71e61003bda413a399) · [Relais Mater-IA inchangé](https://github.com/NoeINGLEBERT/CannibalCafe/commit/7f4043654eca1749bfb625fab7e82547a253b190)
 
-**Installe la 0.1.2 des deux côtés.** Les salons de la 0.1.1 sont séparés. Extrais le dossier complet sur Windows ou installe l’APK sur Android. Connecte-toi par e-mail avec deux comptes distincts. Un joueur crée une table dans **Host**, l’autre la rejoint dans **Menu**.
+**Installe la 0.1.3 des deux côtés.** Les versions 0.1.2 et 0.1.3 partagent les mêmes salons, mais chaque appareil affiche sa propre version de l’écran final. Extrais le dossier complet sur Windows ou installe l’APK sur Android. Connecte-toi par e-mail avec deux comptes distincts. Un joueur crée une table dans **Host**, l’autre la rejoint dans **Menu**.
 
-## Ce qui change à table
+## La touche finale de la 0.1.3
+
+Après l’addition, **Bon appétit** apparaît en Cinzel au bas de la carte blanche, entre deux traits rouges. La signature est la même pour les trois fins. Quand les deux joueurs se commandent, elle remplace la mention qui figurait dans le paragraphe.
+
+Pour vérifier le rendu, regarde si la signature reste lisible et bien séparée du message, surtout sur un petit écran ou avec un nom long. Le bouton **Return to Menu** reste sous la carte.
+
+## À retrouver depuis la 0.1.2
 
 | Moment | Ce que tu peux essayer |
 | --- | --- |
@@ -32,10 +38,14 @@ Pour **Looking for**, garde le double sens entre attirance et préférence culin
 
 ## Vérifications et limites
 
+Pour la 0.1.3, nous avons contrôlé la victoire, la défaite et l’égalité dans le lecteur de test Windows à trois résolutions (360 × 640, 480 × 1 066 et 1 080 × 1 920). Dans les neuf cas, le message tenait sur la carte et la signature s’affichait une seule fois entre les deux traits.
+
+Le client Windows x64 a démarré sans erreur. Nous avons vérifié l’architecture ARM64, la signature et le code de version 4 de l’APK. Il conserve la signature de test de la 0.1.2. L’installation de cette mise à jour reste à essayer sur téléphone. Le client Windows est non signé. Google reste masqué en attendant la configuration du studio.
+
+### Essais réseau de la 0.1.2
+
 Une partie de diagnostic a réuni Windows et un émulateur Android 15 sur Photon, avec Mater-IA et deux identités de test. Sur dix rencontres, les introductions ont duré de 2,51 à 2,62 secondes côté Android. L’IA a envoyé 36 bulles, dont cinq en deuxième message. Elle a interrompu sa frappe quatorze fois. Le temps médian de rédaction allait de 3,7 secondes pour 25 caractères ou moins à 11,7 secondes à partir de 50 caractères. Ces mesures décrivent une partie. Le naturel des échanges reste à apprécier en jouant.
 
 Après deux déconnexions et une panne du modèle simulées, la partie a repris et les deux profils ont enregistré le bon solde (+51 et −51 kg). Des essais séparés ont couvert les trois fins, les brouillons et les messages croisés. Tous les essais sont restés silencieux. Le niveau du versement par rapport au tintement et à la musique reste à juger à l’oreille.
 
-La mise à jour de la 0.1.1 vers la 0.1.2 a réussi sur l’émulateur. L’APK porte la signature de test habituelle. Le client Windows est non signé. Un essai sur téléphone physique reste utile. Google reste masqué en attendant la configuration du studio.
-
-[Guide de jeu](speed-eating.md) · [Fiches et mémoire](speed-eating-ia.md) · [Configuration Google](google-noestein.md) · [Essai précédent](https://github.com/NoeINGLEBERT/CannibalCafe/blob/277f15ff9227b2d5872b4bbcf7e43eb9b4bec348/docs/rapport-noestein.md)
+[Guide de jeu](speed-eating.md) · [Fiches et mémoire](speed-eating-ia.md) · [Configuration Google](google-noestein.md) · [Essai précédent](https://github.com/NoeINGLEBERT/CannibalCafe/blob/221cb88b161db946c34275c512f59de4792d6eaa/docs/rapport-noestein.md)
